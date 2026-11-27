@@ -1,9 +1,9 @@
 name: Package
 
 on:
+  release:
+    types: [ published ]
   push:
-    tags:
-      - "v*"
     branches:
       - "workflow-*"
   workflow_dispatch:
@@ -12,83 +12,153 @@ permissions:
   contents: read
 
 jobs:
-  deb:
-    name: Build .deb for ${{ matrix.image }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  package:
+    name: Build ${{ matrix.distro }} (${{ matrix.arch.name }})
+    runs-on: ${{ matrix.arch.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - image: debian:13
-            slug: debian-13
-    # Build inside the target distribution so bundled wheels match its glibc
-    container: ${{ matrix.image }}
+        distro:
+          - debian:13
+          - debian:sid
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - ubuntu:26.10
+          - fedora:45
+          - fedora:46
+          - fedora:rawhide
+          - rockylinux:10
+          - almalinux:10
+          - opensuse/leap:16.1
+          - opensuse/tumbleweed
+          - archlinux:latest
+        arch:
+          - { name: x86_64, slug_suffix: "", runner: ubuntu-latest, host_arch: x86_64 }
+          - { name: aarch64, slug_suffix: -aarch64, runner: ubuntu-24.04-arm, host_arch: aarch64 }
+        exclude:
+          # Arch Linux ARM is a separate project
+          - distro: archlinux:latest
+            arch: { name: aarch64 }
+    # Build inside the target distribution so bundled wheels match its libc
+    container: ${{ matrix.distro }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install python3, uv and curl
+      - name: Derive slug and package extension
+        id: meta
         run: |
-          apt-get update
-          apt-get install -y python3 python3-venv curl ca-certificates
-          curl -LsSf https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz \
+          SLUG=$(echo "${{ matrix.distro }}" | tr '/:' '--' | sed 's/-latest$//')
+          case "${{ matrix.distro }}" in
+            debian:*|ubuntu:*) PACKAGER=deb ;;
+            archlinux:*) PACKAGER=archlinux ;;
+            *) PACKAGER=rpm ;;
+          esac
+          case "$PACKAGER" in
+            archlinux) EXT=pkg.tar.zst ;;
+            *) EXT=$PACKAGER ;;
+          esac
+          echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
+          echo "packager=$PACKAGER" >> "$GITHUB_OUTPUT"
+          echo "ext=$EXT" >> "$GITHUB_OUTPUT"
+
+      - name: Install uv, curl and system python
+        run: |
+          case "${{ matrix.distro }}" in
+            fedora:*|rockylinux:*|almalinux:*)
+              dnf install -y ca-certificates python3  # curl-minimal already provides curl
+              ;;
+            opensuse/*)
+              zypper install -y curl ca-certificates python3
+              ;;
+            archlinux:*)
+              pacman -Sy --noconfirm curl ca-certificates python
+              ;;
+            *)
+              apt-get update
+              apt-get install -y curl ca-certificates python3
+              ;;
+          esac
+          curl -LsSf "https://github.com/astral-sh/uv/releases/latest/download/uv-${{ matrix.arch.host_arch }}-unknown-linux-gnu.tar.gz" \
             | tar -xz -C /tmp
           install -m 0755 /tmp/uv-*/uv /usr/local/bin/uv
 
-      # The target python version is whatever the target distribution ships
-      - name: Detect target python version
-        id: python
+      # Install the app and its dependencies into /usr/lib/ask using the
+      # target distro's own system python, so C-extension wheels match its
+      # libc and the package can declare python3 as a dependency
+      - name: Install package into /usr/lib/ask with system python
         run: |
-          MINOR=$(python3 -c 'import sys; print(sys.version_info.minor)')
-          echo "minor=$MINOR" >> "$GITHUB_OUTPUT"
-          python3 --version
-
-      # Build the venv at its final path /opt/ask so entry-point shebangs
-      # point at /opt/ask/bin/python on the target host
-      - name: Create venv at /opt/ask and install package
-        run: |
-          python3 -m venv /opt/ask
-          uv pip install --python /opt/ask/bin/python .
+          uv pip install --python /usr/bin/python3 --break-system-packages --target /usr/lib/ask .
 
       - name: Read package version
         id: version
         run: |
-          echo "version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+          echo "version=$(/usr/bin/python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
 
-      - name: Build .deb with nfpm
+      - name: Create /usr/bin/ask wrapper
+        run: |
+          cat > /usr/bin/ask <<'EOF'
+          #!/usr/bin/python3
+          import sys
+          sys.path.insert(0, "/usr/lib/ask")
+          from ask import main
+          main()
+          EOF
+          chmod 0755 /usr/bin/ask
+
+      - name: Build package with nfpm
+        id: package
         run: |
           # Resolve latest release via redirect; the API is unauthenticated and rate-limited on shared runners
           NFPM_VERSION=$(curl -sIL -o /dev/null -w '%{url_effective}' https://github.com/goreleaser/nfpm/releases/latest | grep -oP '/tag/v\K[0-9.]+' || true)
           test -n "$NFPM_VERSION" || { echo "could not resolve latest nfpm version" >&2; exit 1; }
-          curl -sL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | tar -xz -C /tmp
+          NFPM_ASSET_ARCH=$([ "${{ matrix.arch.host_arch }}" = aarch64 ] && echo arm64 || echo x86_64)
+          curl -sL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_${NFPM_ASSET_ARCH}.tar.gz" | tar -xz -C /tmp
           install -m 0755 /tmp/nfpm /usr/local/bin/nfpm
+          # deb names arm64 "arm64", rpm/archlinux call it "aarch64"
+          case "${{ steps.meta.outputs.packager }}:${{ matrix.arch.name }}" in
+            deb:x86_64) NFPM_ARCH=amd64 ;;
+            deb:aarch64) NFPM_ARCH=arm64 ;;
+            *) NFPM_ARCH=${{ matrix.arch.name }} ;;
+          esac
           VERSION=${{ steps.version.outputs.version }}
           cat > nfpm.yaml <<EOF
           name: ask
           version: "$VERSION"
-          arch: amd64
+          arch: "$NFPM_ARCH"
           maintainer: Daniel Raniz Raneland <raniz@raneland.se>
           description: Persistent containers for projects
           license: MIT
           homepage: https://github.com/raniz85/ask
           depends:
-            - "python3.${{ steps.python.outputs.minor }}"
+            - python3
           contents:
-            - src: /opt/ask
-              dst: /opt/ask
-            - src: /opt/ask/bin/ask
+            - src: /usr/lib/ask
+              dst: /usr/lib/ask
+            - src: /usr/bin/ask
               dst: /usr/bin/ask
-              type: symlink
           EOF
-          nfpm pkg --packager deb --target "ask_${VERSION}_amd64.deb" --config nfpm.yaml
+          nfpm pkg --packager ${{ steps.meta.outputs.packager }} --target "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" --config nfpm.yaml
+          
+          artifact_name="ask-${{ steps.version.outputs.version }}-${{ steps.meta.outputs.slug }}${{ matrix.arch.slug_suffix }}.${{ steps.meta.outputs.ext }}"
+          mv ask_*.${{ steps.meta.outputs.ext }} "${artifact_name}"
+          echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
 
       - name: Verify package
         run: |
-          apt-get install -y dpkg
-          dpkg-deb --info ask_*_amd64.deb
+          case "${{ steps.meta.outputs.packager }}" in
+            deb) dpkg-deb --info "${{ steps.package.outputs.artifact_name }}" ;;
+            rpm) rpm -qip "${{ steps.package.outputs.artifact_name }}" ;;
+            archlinux) pacman -Qip "${{ steps.package.outputs.artifact_name }}" ;;
+          esac
 
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'release'
         with:
-          name: ask-${{ steps.version.outputs.version }}-deb-${{ matrix.slug }}
-          path: ask_*_amd64.deb
+          path: ${{ steps.package.outputs.artifact_name }}
+          archive: false
+
+      - name: Upload release artifact
+        if: github.event_name == 'release'
+        run: |
+          gh release upload ${{ github.ref_name }}  "${{ steps.package.outputs.artifact_name }}"
