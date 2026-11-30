@@ -65,8 +65,8 @@ jobs:
       - name: Install uv, curl and system python
         run: |
           case "${{ matrix.distro }}" in
-            fedora:*)
-              dnf install -y curl ca-certificates python3
+            fedora:*|rockylinux:*|almalinux:*)
+              dnf install -y ca-certificates python3  # curl-minimal already provides curl
               ;;
             opensuse/*)
               zypper install -y curl ca-certificates python3
