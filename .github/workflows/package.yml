@@ -22,12 +22,15 @@ jobs:
         distro:
           - debian:13
           - debian:sid
+          - ubuntu:24.04
           - ubuntu:26.04
           - ubuntu:26.10
           - fedora:45
           - fedora:46
           - fedora:rawhide
-          - opensuse/leap:16.0
+          - rockylinux:10
+          - almalinux:10
+          - opensuse/leap:16.1
           - opensuse/tumbleweed
           - archlinux:latest
         arch:
