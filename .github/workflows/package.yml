@@ -43,7 +43,7 @@ jobs:
     # Build inside the target distribution so bundled wheels match its libc
     container: ${{ matrix.distro }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Derive slug and package extension
         id: meta
