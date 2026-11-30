@@ -66,7 +66,7 @@ jobs:
         run: |
           case "${{ matrix.distro }}" in
             fedora:*|rockylinux:*|almalinux:*)
-              dnf install -y ca-certificates python3  # curl-minimal already provides curl
+              dnf install -y ca-certificates python3 gnupg2 rpm-sign  # curl-minimal already provides curl
               ;;
             opensuse/*)
               zypper install -y curl ca-certificates python3
@@ -83,6 +83,28 @@ jobs:
             | tar -xz -C /tmp
           install -m 0755 /tmp/uv-*/uv /usr/local/bin/uv
 
+
+      - name: Import GPG signing key
+        if: steps.meta.outputs.packager == 'rpm'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          gpg --batch --import <<< "$GPG_PRIVATE_KEY"
+          echo "allow-preset-passphrase" >> ~/.gnupg/gpg-agent.conf
+          gpgconf --kill gpg-agent
+          gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+            --preset-passphrase "$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')"
+
+      - name: Configure rpm signing
+        if: steps.meta.outputs.packager == 'rpm'
+        run: |
+          GPG_NAME=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/{print $10; exit}')
+          echo "GPG_NAME=$GPG_NAME" >> "$GITHUB_ENV"
+          cat > ~/.rpmmacros <<EOF
+          %_gpg_name $GPG_NAME
+          %_signature gpg
+          EOF
       # Install the app and its dependencies into /usr/lib/ask using the
       # target distro's own system python, so C-extension wheels match its
       # libc and the package can declare python3 as a dependency
@@ -139,6 +161,9 @@ jobs:
               dst: /usr/bin/ask
           EOF
           nfpm pkg --packager ${{ steps.meta.outputs.packager }} --target "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" --config nfpm.yaml
+          if [ "${{ steps.meta.outputs.packager }}" = "rpm" ]; then
+            rpmsign --addsign "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}"
+          fi
           
           artifact_name="ask-${{ steps.version.outputs.version }}-${{ steps.meta.outputs.slug }}${{ matrix.arch.slug_suffix }}.${{ steps.meta.outputs.ext }}"
           mv ask_*.${{ steps.meta.outputs.ext }} "${artifact_name}"
