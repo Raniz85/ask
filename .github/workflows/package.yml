@@ -24,9 +24,6 @@ jobs:
           - debian:13
           - debian:sid
           - ubuntu:24.04
-          - ubuntu:24.10
-          - ubuntu:25.04
-          - ubuntu:25.10
           - ubuntu:26.04
           - ubuntu:26.10
           - fedora:45
@@ -83,12 +80,6 @@ jobs:
               ;;
             archlinux:*)
               pacman -Sy --noconfirm curl ca-certificates
-              ;;
-            ubuntu:24.10)
-              # 24.10 is EOL and only served from old-releases; fix sources before apt-get update
-              sed -i 's|archive.ubuntu.com|old-releases.ubuntu.com|g; s|security.ubuntu.com|old-releases.ubuntu.com|g' /etc/apt/sources.list.d/ubuntu.sources
-              apt-get update
-              apt-get install -y curl ca-certificates
               ;;
             *)
               apt-get update
