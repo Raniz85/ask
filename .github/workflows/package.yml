@@ -69,14 +69,14 @@ jobs:
               dnf install -y ca-certificates python3 gnupg2 rpm-sign  # curl-minimal already provides curl
               ;;
             opensuse/*)
-              zypper install -y curl ca-certificates python3
+              zypper install -y curl ca-certificates python3 gnupg2 rpm-sign
               ;;
             archlinux:*)
-              pacman -Sy --noconfirm curl ca-certificates python
+              pacman -Sy --noconfirm curl ca-certificates python gnupg
               ;;
             *)
               apt-get update
-              apt-get install -y curl ca-certificates python3
+              apt-get install -y curl ca-certificates python3 gnupg2 devscripts
               ;;
           esac
           curl -LsSf "https://github.com/astral-sh/uv/releases/latest/download/uv-${{ matrix.arch.host_arch }}-unknown-linux-gnu.tar.gz" \
@@ -85,7 +85,6 @@ jobs:
 
 
       - name: Import GPG signing key
-        if: steps.meta.outputs.packager == 'rpm'
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
@@ -95,15 +94,23 @@ jobs:
           gpgconf --kill gpg-agent
           gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
             --preset-passphrase "$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')"
+          GPG_NAME=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/{print $10; exit}')
+          echo "GPG_NAME=$GPG_NAME" >> "$GITHUB_ENV"
 
       - name: Configure rpm signing
         if: steps.meta.outputs.packager == 'rpm'
         run: |
-          GPG_NAME=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/{print $10; exit}')
-          echo "GPG_NAME=$GPG_NAME" >> "$GITHUB_ENV"
           cat > ~/.rpmmacros <<EOF
           %_gpg_name $GPG_NAME
           %_signature gpg
+          EOF
+
+      - name: Configure deb signing
+        if: steps.meta.outputs.packager == 'deb'
+        run: |
+          cat > ~/.devscripts <<EOF
+          DEBSIGN_KEYID=$GPG_NAME
+          DEBSIGN_ALWAYS_SIGN=y
           EOF
       # Install the app and its dependencies into /usr/lib/ask using the
       # target distro's own system python, so C-extension wheels match its
@@ -161,13 +168,20 @@ jobs:
               dst: /usr/bin/ask
           EOF
           nfpm pkg --packager ${{ steps.meta.outputs.packager }} --target "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" --config nfpm.yaml
-          if [ "${{ steps.meta.outputs.packager }}" = "rpm" ]; then
-            rpmsign --addsign "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}"
-          fi
+          case "${{ steps.meta.outputs.packager }}" in
+            rpm) rpmsign --addsign "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" ;;
+            deb) debsign -k "$GPG_NAME" "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" ;;
+            archlinux) gpg --batch --yes --detach-sign --armor \
+              --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+              "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" ;;
+          esac
           
           artifact_name="ask-${{ steps.version.outputs.version }}-${{ steps.meta.outputs.slug }}${{ matrix.arch.slug_suffix }}.${{ steps.meta.outputs.ext }}"
           mv ask_*.${{ steps.meta.outputs.ext }} "${artifact_name}"
           echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
+          if [ "${{ steps.meta.outputs.packager }}" = "archlinux" ]; then
+            echo "sig_name=${artifact_name}.sig" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify package
         run: |
@@ -190,10 +204,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'release'
         with:
-          path: ${{ steps.package.outputs.artifact_name }}
+          path: |
+            ${{ steps.package.outputs.artifact_name }}
+            ${{ steps.package.outputs.sig_name }}
           archive: false
 
       - name: Upload release artifact
         if: github.event_name == 'release'
         run: |
-          gh release upload ${{ github.ref_name }}  "${{ steps.package.outputs.artifact_name }}"
+          gh release upload ${{ github.ref_name }}  "${{ steps.package.outputs.artifact_name }}" ${{ steps.package.outputs.sig_name }}
