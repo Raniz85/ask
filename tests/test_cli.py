@@ -1,5 +1,7 @@
 import hashlib
 import logging
+import os
+import pwd
 import threading
 import time
 from collections.abc import Callable
@@ -1764,7 +1766,9 @@ def test_converge_fixes_bind_mount_ownership_after_provisioning_the_user(
     # declaring a user
     project_dir = tmp_path / "my-project"
     project_dir.mkdir()
-    (project_dir / "ask.toml").write_text('bind_mounts = ["/home/raniz/.cache/uv"]\n')
+    cache_mount = tmp_path / "cache" / "uv"
+    cache_mount.mkdir(parents=True)
+    (project_dir / "ask.toml").write_text(f'bind_mounts = ["{cache_mount}"]\n')
     config_path = _flavor_path(tmp_path)
     config_path.write_text(
         _FLAVOR + 'shell = "zsh"\n[user]\nname = "raniz"\nuid = 1000\n'
@@ -1789,7 +1793,7 @@ def test_converge_fixes_bind_mount_ownership_after_provisioning_the_user(
     provisioner_cls.return_value.fix_bind_mount_ownership.assert_called_once_with(
         [
             project_dir,
-            Path("/home/raniz/.cache/uv"),
+            cache_mount,
             Path("/home/raniz/.zshrc"),
         ],
         ResolvedUser(
@@ -4970,12 +4974,14 @@ def test_converge_applies_resolved_ide_mounts(
 
         converge()
 
-    # then the container's bind mounts include the ide's existing state paths
+    # then the container's bind mounts include the ide's existing state paths,
+    # mounted at the resolved user's in-container home
+    container_home = Path(f"/home/{pwd.getpwuid(os.getuid()).pw_name}")
     mounts = container.converge.call_args[0][0]
     assert [mount for mount in mounts if "JetBrains" in mount.host_path.name] == [
         Mount(
             host_path=home / state_path,
-            container_path=Path("/home/raniz") / state_path,
+            container_path=container_home / state_path,
         )
         for state_path in (
             ".config/JetBrains",
