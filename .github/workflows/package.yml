@@ -20,17 +20,13 @@ jobs:
       fail-fast: false
       matrix:
         distro:
-          - debian:12
           - debian:13
           - debian:sid
-          - ubuntu:24.04
           - ubuntu:26.04
           - ubuntu:26.10
           - fedora:45
           - fedora:46
           - fedora:rawhide
-          - rockylinux:9
-          - almalinux:9
           - opensuse/leap:16.0
           - opensuse/tumbleweed
           - archlinux:latest
@@ -38,9 +34,6 @@ jobs:
           - { name: x86_64, slug_suffix: "", runner: ubuntu-latest, host_arch: x86_64 }
           - { name: aarch64, slug_suffix: -aarch64, runner: ubuntu-24.04-arm, host_arch: aarch64 }
         exclude:
-          # EOL 24.10 ports archive is not mirrored to old-releases
-          - distro: ubuntu:24.10
-            arch: { name: aarch64 }
           # Arch Linux ARM is a separate project
           - distro: archlinux:latest
             arch: { name: aarch64 }
@@ -66,43 +59,49 @@ jobs:
           echo "packager=$PACKAGER" >> "$GITHUB_OUTPUT"
           echo "ext=$EXT" >> "$GITHUB_OUTPUT"
 
-      - name: Install uv and curl
+      - name: Install uv, curl and system python
         run: |
           case "${{ matrix.distro }}" in
             fedora:*)
-              dnf install -y curl ca-certificates
-              ;;
-            rockylinux:*|almalinux:*)
-              dnf install -y ca-certificates  # curl-minimal already provides curl
+              dnf install -y curl ca-certificates python3
               ;;
             opensuse/*)
-              zypper install -y curl ca-certificates
+              zypper install -y curl ca-certificates python3
               ;;
             archlinux:*)
-              pacman -Sy --noconfirm curl ca-certificates
+              pacman -Sy --noconfirm curl ca-certificates python
               ;;
             *)
               apt-get update
-              apt-get install -y curl ca-certificates
+              apt-get install -y curl ca-certificates python3
               ;;
           esac
           curl -LsSf "https://github.com/astral-sh/uv/releases/latest/download/uv-${{ matrix.arch.host_arch }}-unknown-linux-gnu.tar.gz" \
             | tar -xz -C /tmp
           install -m 0755 /tmp/uv-*/uv /usr/local/bin/uv
 
-      # Bundle a standalone python at the final path /opt/ask so entry-point
-      # shebangs point at /opt/ask/bin/python3.13 on the target host; no
-      # system python dependency
-      - name: Bundle python 3.13 at /opt/ask and install package
+      # Install the app and its dependencies into /usr/lib/ask using the
+      # target distro's own system python, so C-extension wheels match its
+      # libc and the package can declare python3 as a dependency
+      - name: Install package into /usr/lib/ask with system python
         run: |
-          uv python install 3.13
-          cp -a "$(dirname "$(uv python find 3.13)")/.." /opt/ask
-          uv pip install --python /opt/ask/bin/python3.13 --break-system-packages .
+          uv pip install --python /usr/bin/python3 --break-system-packages --target /usr/lib/ask .
 
       - name: Read package version
         id: version
         run: |
-          echo "version=$(/opt/ask/bin/python3.13 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+          echo "version=$(/usr/bin/python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+
+      - name: Create /usr/bin/ask wrapper
+        run: |
+          cat > /usr/bin/ask <<'EOF'
+          #!/usr/bin/python3
+          import sys
+          sys.path.insert(0, "/usr/lib/ask")
+          from ask import main
+          main()
+          EOF
+          chmod 0755 /usr/bin/ask
 
       - name: Build package with nfpm
         id: package
@@ -128,12 +127,13 @@ jobs:
           description: Persistent containers for projects
           license: MIT
           homepage: https://github.com/raniz85/ask
+          depends:
+            - python3
           contents:
-            - src: /opt/ask
-              dst: /opt/ask
-            - src: /opt/ask/bin/ask
+            - src: /usr/lib/ask
+              dst: /usr/lib/ask
+            - src: /usr/bin/ask
               dst: /usr/bin/ask
-              type: symlink
           EOF
           nfpm pkg --packager ${{ steps.meta.outputs.packager }} --target "ask_${VERSION}_${NFPM_ARCH}.${{ steps.meta.outputs.ext }}" --config nfpm.yaml
           

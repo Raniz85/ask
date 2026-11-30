@@ -10,7 +10,7 @@ See `README.md` for the pitch and a quickstart sketch.
 
 ## Tech stack and integration constraints
 
-- **Language**: Python, `>=3.13`. Dependency management via `uv`.
+- **Language**: Python, `>=3.12`. Dependency management via `uv`.
 - **Incus**: managed by invoking the `incus` CLI through `subprocess`. There is no official
   stable Incus client library, so we shell out rather than talk to its REST API directly.
   See `docs/adr/0002-invoke-incus-via-subprocess.md`.
