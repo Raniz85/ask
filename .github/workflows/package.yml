@@ -147,10 +147,20 @@ jobs:
       - name: Verify package
         run: |
           case "${{ steps.meta.outputs.packager }}" in
-            deb) dpkg-deb --info "${{ steps.package.outputs.artifact_name }}" ;;
-            rpm) rpm -qip "${{ steps.package.outputs.artifact_name }}" ;;
-            archlinux) pacman -Qip "${{ steps.package.outputs.artifact_name }}" ;;
+            deb)
+              dpkg-deb --info "${{ steps.package.outputs.artifact_name }}"
+              dpkg -i "${{ steps.package.outputs.artifact_name }}"
+              ;;
+            rpm)
+              rpm -qip "${{ steps.package.outputs.artifact_name }}"
+              rpm -i "${{ steps.package.outputs.artifact_name }}"
+              ;;
+            archlinux)
+              pacman -Qip "${{ steps.package.outputs.artifact_name }}"
+              pacman -U "${{ steps.package.outputs.artifact_name }}"
+              ;;
           esac
+          ask --version
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'release'
