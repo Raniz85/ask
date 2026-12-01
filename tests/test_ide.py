@@ -26,6 +26,7 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
     # and its state paths cover the JetBrains config directories
     assert pycharm.packages_for("arch") == [
         "aur:pycharm",
+        "java-runtime",
         "xwayland-satellite",
     ]
     assert pycharm.packages_for("debian") == ["curl", "tar", "gzip"]

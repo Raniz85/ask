@@ -59,7 +59,7 @@ class JetbrainsIde(Ide):
     # provision_xwayland_satellite.
     packages: dict[str, list[str]] = field(
         default_factory=lambda: {
-            "arch": ["xwayland-satellite"],
+            "arch": ["java-runtime", "xwayland-satellite"],
             "debian": ["curl", "tar", "gzip"],
         }
     )
