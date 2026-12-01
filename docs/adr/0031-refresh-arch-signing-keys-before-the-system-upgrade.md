@@ -23,12 +23,16 @@ only fix is making sure the keyring itself is current before that upgrade.
 On converge, for the `arch` distribution only, right after attaching the
 shared pacman cache and before any packages are installed, Ask runs:
 
-- `pacman -Sy --noconfirm archlinux-keyring`
 - `pacman-key --refresh-keys`
+- `pacman -Sy --noconfirm archlinux-keyring`
 
-Both run as root in the container and fail the converge on a non-zero exit.
-Debian needs nothing: apt keys are installed per-repository with `signed-by`
-and rotate with those repositories.
+The refresh comes first: the image's keyring can lack the trust path for
+the key signing the new keyring package ("signature from ... is unknown
+trust"), and refreshing master key signatures from the keyservers repairs
+that before pacman has to verify the reinstall. Both run as root in the
+container and fail the converge on a non-zero exit. Debian needs nothing:
+apt keys are installed per-repository with `signed-by` and rotate with
+those repositories.
 
 ## Consequences
 

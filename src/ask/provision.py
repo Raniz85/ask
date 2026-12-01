@@ -175,13 +175,13 @@ class Provisioner:
             # apt keys are installed per-repository with signed-by
             return
         logger.debug("refreshing the arch signing keys in %r", self.container.name)
-        # a keyring upgrade can rotate the master keys pacman verifies
-        # packages with; reinstall archlinux-keyring and refresh from the
-        # keyservers before the full system upgrade would otherwise fail
-        # signature checks against the old keys
+        # the image's keyring may not trust the key signing the new keyring
+        # package; refresh the master key signatures from the keyservers
+        # first, then reinstall archlinux-keyring so pacman can verify it
+        # before the full system upgrade runs
         for command in (
-            ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
             ["pacman-key", "--refresh-keys"],
+            ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
         ):
             result = self.container.run_command(command)
             if result.returncode != 0:
@@ -207,12 +207,16 @@ class Provisioner:
             add_op(state, files.directory, path=str(_PACMAN_CACHE_DIR), mode="1777")
             # -Sc keeps archives still in the sync repos instead of archives
             # still installed locally: this container must not delete entries
-            # only another container has installed
+            # only another container has installed; the directive must sit in
+            # [options] — appending it at the end of the file would place it
+            # in the last repo section, where pacman ignores it with a warning
             add_op(
                 state,
-                files.line,
-                path="/etc/pacman.conf",
-                line="CleanMethod = KeepCurrent",
+                server.shell,
+                commands=[
+                    "sed -i -e '/^\\[options\\]/,/^\\[/{s/^#\\?CleanMethod.*/CleanMethod = KeepCurrent/}' /etc/pacman.conf",
+                    "grep -q '^CleanMethod = KeepCurrent' /etc/pacman.conf || sed -i '/^\\[options\\]/a CleanMethod = KeepCurrent' /etc/pacman.conf",
+                ],
             )
 
     def clean_pacman_cache(self) -> None:

@@ -502,12 +502,12 @@ def test_refresh_arch_signing_keys_refreshes_the_keyring() -> None:
     ) as run_command:
         provisioner.refresh_signing_keys("arch")
 
-    # then the archlinux-keyring package is reinstalled and the keyring
-    # refreshed, so upgraded signing keys are trusted before any other
-    # package is installed
+    # then fresh master key signatures are pulled from the keyservers first,
+    # and only then is the keyring package reinstalled, so pacman can verify
+    # it against the refreshed trust path before any other package install
     assert [c.args[0] for c in run_command.call_args_list] == [
-        ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
         ["pacman-key", "--refresh-keys"],
+        ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
     ]
 
 
@@ -553,7 +553,7 @@ def test_refresh_signing_keys_error_includes_the_commands_output() -> None:
         provisioner.refresh_signing_keys("arch")
 
     message = str(exc_info.value)
-    assert "`pacman -Sy --noconfirm archlinux-keyring`" in message
+    assert "`pacman-key --refresh-keys`" in message
     assert "unknown trust" in message
     assert "failed to commit transaction" in message
 
@@ -920,9 +920,16 @@ def test_share_pacman_cache_sets_clean_method_to_keep_current() -> None:
 
     # then pacman.conf keeps archives still in the sync repos, not archives
     # still installed locally: -Sc run by one container must not delete
-    # entries only another container has installed
+    # entries only another container has installed; the directive is placed
+    # in [options], not appended at the end of the file (which would land in
+    # the last repo section and be ignored with a warning)
     add_op.assert_any_call(
-        ANY, files.line, path="/etc/pacman.conf", line="CleanMethod = KeepCurrent"
+        ANY,
+        server.shell,
+        commands=[
+            "sed -i -e '/^\\[options\\]/,/^\\[/{s/^#\\?CleanMethod.*/CleanMethod = KeepCurrent/}' /etc/pacman.conf",
+            "grep -q '^CleanMethod = KeepCurrent' /etc/pacman.conf || sed -i '/^\\[options\\]/a CleanMethod = KeepCurrent' /etc/pacman.conf",
+        ],
     )
 
 
