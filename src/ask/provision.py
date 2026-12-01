@@ -185,6 +185,7 @@ class Provisioner:
         ):
             result = self.container.run_command(command)
             if result.returncode != 0:
+                output = (result.stderr or result.stdout).strip()
                 raise ProvisioningError(
                     f"Refreshing the signing keys failed with exit status "
                     f"{result.returncode}: `{shlex.join(command)}`."
