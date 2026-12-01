@@ -536,6 +536,28 @@ def test_refresh_signing_keys_raises_when_the_refresh_fails() -> None:
         provisioner.refresh_signing_keys("arch")
 
 
+def test_refresh_signing_keys_error_includes_the_commands_output() -> None:
+    # given an arch container whose keyring refresh fails with pacman output
+    provisioner = Provisioner(Container("my-project"))
+    failure = _completed(
+        1,
+        'error: archlinux-keyring: signature from "X <x@archlinux.org>" is unknown trust\nerror: failed to commit transaction (invalid or corrupted package (PGP signature))\n',
+    )
+
+    # when refreshing the signing keys
+    # then the error names the failing command and carries its output
+    with (
+        patch.object(Container, "run_command", return_value=failure),
+        pytest.raises(ProvisioningError) as exc_info,
+    ):
+        provisioner.refresh_signing_keys("arch")
+
+    message = str(exc_info.value)
+    assert "`pacman -Sy --noconfirm archlinux-keyring`" in message
+    assert "unknown trust" in message
+    assert "failed to commit transaction" in message
+
+
 def test_remove_packages_removes_packages_via_the_distribution_operation() -> None:
     # given a provisioner, and a list of packages no longer declared, to
     # remove on arch

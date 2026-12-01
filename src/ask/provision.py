@@ -187,8 +187,9 @@ class Provisioner:
             if result.returncode != 0:
                 output = (result.stderr or result.stdout).strip()
                 raise ProvisioningError(
-                    f"Refreshing the signing keys failed with exit status "
-                    f"{result.returncode}: `{shlex.join(command)}`."
+                    f"Refreshing the signing keys failed: "
+                    f"`{shlex.join(command)}` exited with status "
+                    f"{result.returncode}" + (f":\n{output}" if output else ".")
                 )
 
     def share_pacman_cache(self) -> None:
