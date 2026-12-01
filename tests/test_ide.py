@@ -28,6 +28,7 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
     # and its state paths cover the JetBrains config directories
     assert pycharm.packages_for("arch") == [
         "aur:pycharm",
+        "aur:pycharm-jre",
         "java-runtime",
         "xwayland-satellite",
         "ttf-dejavu",
@@ -82,6 +83,19 @@ def test_all_jetbrains_ides_share_the_same_packages() -> None:
             for ide in jetbrains_ides
         }
         assert len(package_sets) == 1
+
+
+def test_intellij_idea_uses_the_ultimate_edition_aur_package_and_its_jre() -> None:
+    # given the intellij idea ide, whose AUR package name differs from its
+    # binary name
+    # when resolving its arch packages
+    # then both the IDE package and its bundled JRE package use the
+    # ultimate-edition AUR name
+    from ask.ide import IntellijIdea
+
+    packages = IntellijIdea().packages_for("arch")
+    assert packages[0] == "aur:intellij-idea-ultimate-edition"
+    assert packages[1] == "aur:intellij-idea-ultimate-edition-jre"
 
 
 def test_resolve_returns_pycharm_for_pycharm() -> None:

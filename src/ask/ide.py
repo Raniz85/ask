@@ -105,10 +105,20 @@ class JetbrainsIde(Ide):
         default_factory=lambda: list(_JETBRAINS_STATE_PATHS)
     )
 
+    @property
+    def aur_package(self) -> str:
+        return self.name
+
     def packages_for(self, distribution: str) -> list[str]:
         packages = resolve_packages(self.packages, distribution)
         if distribution == "arch":
-            return [f"aur:{self.name}", *packages]
+            # the bundled JetBrains runtime ships as a separate <pkg>-jre AUR
+            # package and is what the IDE should run on
+            return [
+                f"aur:{self.aur_package}",
+                f"aur:{self.aur_package}-jre",
+                *packages,
+            ]
         return packages
 
 
@@ -125,12 +135,9 @@ class IntellijIdea(JetbrainsIde):
     # the AUR package name differs from the binary name
     code: str = "IIU"
 
-    def packages_for(self, distribution: str) -> list[str]:
-        packages = super().packages_for(distribution)
-        return [
-            "aur:intellij-idea-ultimate-edition" if p == "aur:idea" else p
-            for p in packages
-        ]
+    @property
+    def aur_package(self) -> str:
+        return "intellij-idea-ultimate-edition"
 
 
 @dataclass(frozen=True)
