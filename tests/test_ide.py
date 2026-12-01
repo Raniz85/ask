@@ -38,6 +38,12 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         "libxrender",
         "libxtst",
         "libxi",
+        "libglvnd",
+        "mesa",
+        "libxkbcommon",
+        "libxkbcommon-x11",
+        "libsecret",
+        "nss",
     ]
     assert pycharm.packages_for("debian") == [
         "curl",
@@ -51,6 +57,12 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         "libxrender1",
         "libxtst6",
         "libxi6",
+        "libgl1",
+        "libgl1-mesa-dri",
+        "libxkbcommon0",
+        "libxkbcommon-x11-0",
+        "libsecret-1-0",
+        "libnss3",
     ]
     assert pycharm.config_paths == [
         ".config/JetBrains",

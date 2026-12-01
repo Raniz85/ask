@@ -5028,6 +5028,12 @@ def test_converge_provisions_the_ides_official_packages(tmp_path: Path) -> None:
             "libxrender",
             "libxtst",
             "libxi",
+            "libglvnd",
+            "mesa",
+            "libxkbcommon",
+            "libxkbcommon-x11",
+            "libsecret",
+            "nss",
         ],
     )
     aur_builder_cls.return_value.install_packages.assert_called_once_with(
@@ -5078,6 +5084,12 @@ def test_converge_installs_pycharm_standalone_on_debian(tmp_path: Path) -> None:
             "libxrender1",
             "libxtst6",
             "libxi6",
+            "libgl1",
+            "libgl1-mesa-dri",
+            "libxkbcommon0",
+            "libxkbcommon-x11-0",
+            "libsecret-1-0",
+            "libnss3",
         ],
     )
 

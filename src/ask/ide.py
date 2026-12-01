@@ -71,6 +71,14 @@ class JetbrainsIde(Ide):
                 "libxrender",
                 "libxtst",
                 "libxi",
+                # GL through xwayland-satellite (grey window without mesa),
+                # keyboard compose, keyring and TLS for the IDE itself
+                "libglvnd",
+                "mesa",
+                "libxkbcommon",
+                "libxkbcommon-x11",
+                "libsecret",
+                "nss",
             ],
             "debian": [
                 "curl",
@@ -84,6 +92,12 @@ class JetbrainsIde(Ide):
                 "libxrender1",
                 "libxtst6",
                 "libxi6",
+                "libgl1",
+                "libgl1-mesa-dri",
+                "libxkbcommon0",
+                "libxkbcommon-x11-0",
+                "libsecret-1-0",
+                "libnss3",
             ],
         }
     )
