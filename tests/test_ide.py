@@ -5,7 +5,9 @@ import pytest
 from ask import config
 from ask.config import ConfigError
 from ask.ide import (
+    _IDES,
     Ide,
+    JetbrainsIde,
     Pycharm,
     Vscode,
     known_names,
@@ -45,6 +47,19 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         ".local/share/JetBrains",
         ".cache/JetBrains",
     ]
+
+
+def test_all_jetbrains_ides_share_the_same_packages() -> None:
+    # given every registered JetBrains ide
+    # then their non-AUR packages come from the shared JetbrainsIde base class
+    jetbrains_ides = [ide for ide in _IDES.values() if isinstance(ide, JetbrainsIde)]
+    assert len(jetbrains_ides) == len(_IDES) - 2  # all but code and zed
+    for distribution in ("arch", "debian"):
+        package_sets = {
+            tuple(p for p in ide.packages_for(distribution) if not p.startswith("aur:"))
+            for ide in jetbrains_ides
+        }
+        assert len(package_sets) == 1
 
 
 def test_resolve_returns_pycharm_for_pycharm() -> None:
