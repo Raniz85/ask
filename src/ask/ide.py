@@ -65,6 +65,12 @@ class JetbrainsIde(Ide):
                 "ttf-dejavu",
                 "ttf-liberation",
                 "noto-fonts",
+                # libawt_xawt.so links against these; java-runtime is headless
+                "libx11",
+                "libxext",
+                "libxrender",
+                "libxtst",
+                "libxi",
             ],
             "debian": [
                 "curl",
@@ -73,6 +79,11 @@ class JetbrainsIde(Ide):
                 "fonts-dejavu",
                 "fonts-liberation",
                 "fonts-noto-core",
+                "libx11-6",
+                "libxext6",
+                "libxrender1",
+                "libxtst6",
+                "libxi6",
             ],
         }
     )

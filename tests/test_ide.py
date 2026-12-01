@@ -33,6 +33,11 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         "ttf-dejavu",
         "ttf-liberation",
         "noto-fonts",
+        "libx11",
+        "libxext",
+        "libxrender",
+        "libxtst",
+        "libxi",
     ]
     assert pycharm.packages_for("debian") == [
         "curl",
@@ -41,6 +46,11 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         "fonts-dejavu",
         "fonts-liberation",
         "fonts-noto-core",
+        "libx11-6",
+        "libxext6",
+        "libxrender1",
+        "libxtst6",
+        "libxi6",
     ]
     assert pycharm.config_paths == [
         ".config/JetBrains",

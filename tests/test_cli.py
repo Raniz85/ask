@@ -5023,6 +5023,11 @@ def test_converge_provisions_the_ides_official_packages(tmp_path: Path) -> None:
             "ttf-dejavu",
             "ttf-liberation",
             "noto-fonts",
+            "libx11",
+            "libxext",
+            "libxrender",
+            "libxtst",
+            "libxi",
         ],
     )
     aur_builder_cls.return_value.install_packages.assert_called_once_with(
@@ -5068,6 +5073,11 @@ def test_converge_installs_pycharm_standalone_on_debian(tmp_path: Path) -> None:
             "fonts-dejavu",
             "fonts-liberation",
             "fonts-noto-core",
+            "libx11-6",
+            "libxext6",
+            "libxrender1",
+            "libxtst6",
+            "libxi6",
         ],
     )
 
