@@ -503,6 +503,9 @@ def _converge_container(
 
     if distribution == "arch":
         provisioner.share_pacman_cache()
+        # upgraded signing keys must be in place before the full system
+        # upgrade, or pacman rejects package signatures with the old keys
+        provisioner.refresh_signing_keys(distribution)
     elif distribution == "debian":
         provisioner.share_apt_cache()
     provisioner.provision_packages(distribution, packages.official)

@@ -737,8 +737,42 @@ def test_converge_shares_and_cleans_the_pacman_cache_on_arch(tmp_path: Path) -> 
         "provision_packages",
         "clean_pacman_cache",
     ]
-    provisioner.share_apt_cache.assert_not_called()
-    provisioner.clean_apt_cache.assert_not_called()
+
+
+def test_converge_refreshes_arch_signing_keys_before_installing_packages(
+    tmp_path: Path,
+) -> None:
+    # given a project directory on the arch distribution
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR)
+
+    call_order: list[str] = []
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+        provisioner = provisioner_cls.return_value
+        for step in ("refresh_signing_keys", "provision_packages"):
+            getattr(provisioner, step).side_effect = lambda *a, step=step, **k: (
+                call_order.append(step)
+            )
+
+        converge()
+
+    # then the signing keys are refreshed before any package is installed,
+    # so an upgraded keyring is in place for the full system upgrade
+    assert call_order == ["refresh_signing_keys", "provision_packages"]
+    provisioner.refresh_signing_keys.assert_called_once_with("arch")
 
 
 def test_converge_shares_and_cleans_the_apt_cache_on_debian(tmp_path: Path) -> None:

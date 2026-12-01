@@ -170,6 +170,26 @@ class Provisioner:
         with self.session() as state:
             add_op(state, operation, packages=packages, update=True, upgrade=True)
 
+    def refresh_signing_keys(self, distribution: str) -> None:
+        if distribution != "arch":
+            # apt keys are installed per-repository with signed-by
+            return
+        logger.debug("refreshing the arch signing keys in %r", self.container.name)
+        # a keyring upgrade can rotate the master keys pacman verifies
+        # packages with; reinstall archlinux-keyring and refresh from the
+        # keyservers before the full system upgrade would otherwise fail
+        # signature checks against the old keys
+        for command in (
+            ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
+            ["pacman-key", "--refresh-keys"],
+        ):
+            result = self.container.run_command(command)
+            if result.returncode != 0:
+                raise ProvisioningError(
+                    f"Refreshing the signing keys failed with exit status "
+                    f"{result.returncode}: `{shlex.join(command)}`."
+                )
+
     def share_pacman_cache(self) -> None:
         incus.ensure_storage_volume(_PACMAN_CACHE_POOL, _PACMAN_CACHE_VOLUME)
         self.container.attach_volume(

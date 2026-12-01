@@ -492,6 +492,50 @@ def test_provision_packages_raises_for_an_unsupported_distribution() -> None:
         provisioner.provision_packages("gentoo", ["zsh"])
 
 
+def test_refresh_arch_signing_keys_refreshes_the_keyring() -> None:
+    # given a provisioner on an arch container
+    provisioner = Provisioner(Container("my-project"))
+
+    # when the signing keys are refreshed
+    with patch.object(
+        Container, "run_command", return_value=_completed(0)
+    ) as run_command:
+        provisioner.refresh_signing_keys("arch")
+
+    # then the archlinux-keyring package is reinstalled and the keyring
+    # refreshed, so upgraded signing keys are trusted before any other
+    # package is installed
+    assert [c.args[0] for c in run_command.call_args_list] == [
+        ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
+        ["pacman-key", "--refresh-keys"],
+    ]
+
+
+def test_refresh_signing_keys_does_nothing_on_debian() -> None:
+    # given a provisioner on a debian container
+    provisioner = Provisioner(Container("my-project"))
+
+    # when refreshing the signing keys
+    with patch.object(Container, "run_command") as run_command:
+        provisioner.refresh_signing_keys("debian")
+
+    # then no command runs: apt keys are managed per-repository
+    run_command.assert_not_called()
+
+
+def test_refresh_signing_keys_raises_when_the_refresh_fails() -> None:
+    # given an arch container whose keyring refresh fails
+    provisioner = Provisioner(Container("my-project"))
+
+    # when refreshing the signing keys
+    # then a provisioning error is raised
+    with (
+        patch.object(Container, "run_command", return_value=_completed(1)),
+        pytest.raises(ProvisioningError, match="signing keys"),
+    ):
+        provisioner.refresh_signing_keys("arch")
+
+
 def test_remove_packages_removes_packages_via_the_distribution_operation() -> None:
     # given a provisioner, and a list of packages no longer declared, to
     # remove on arch
