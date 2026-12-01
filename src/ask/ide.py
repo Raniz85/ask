@@ -59,8 +59,21 @@ class JetbrainsIde(Ide):
     # provision_xwayland_satellite.
     packages: dict[str, list[str]] = field(
         default_factory=lambda: {
-            "arch": ["java-runtime", "xwayland-satellite"],
-            "debian": ["curl", "tar", "gzip"],
+            "arch": [
+                "java-runtime",
+                "xwayland-satellite",
+                "ttf-dejavu",
+                "ttf-liberation",
+                "noto-fonts",
+            ],
+            "debian": [
+                "curl",
+                "tar",
+                "gzip",
+                "fonts-dejavu",
+                "fonts-liberation",
+                "fonts-noto-core",
+            ],
         }
     )
     config_paths: list[str] = field(

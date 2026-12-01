@@ -28,8 +28,18 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
         "aur:pycharm",
         "java-runtime",
         "xwayland-satellite",
+        "ttf-dejavu",
+        "ttf-liberation",
+        "noto-fonts",
     ]
-    assert pycharm.packages_for("debian") == ["curl", "tar", "gzip"]
+    assert pycharm.packages_for("debian") == [
+        "curl",
+        "tar",
+        "gzip",
+        "fonts-dejavu",
+        "fonts-liberation",
+        "fonts-noto-core",
+    ]
     assert pycharm.config_paths == [
         ".config/JetBrains",
         ".local/share/JetBrains",

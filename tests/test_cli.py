@@ -5015,7 +5015,15 @@ def test_converge_provisions_the_ides_official_packages(tmp_path: Path) -> None:
     # then PyCharm is installed from the AUR and the remaining packages come
     # from the official repositories
     provisioner_cls.return_value.provision_packages.assert_called_once_with(
-        "arch", ["bash", "java-runtime", "xwayland-satellite"]
+        "arch",
+        [
+            "bash",
+            "java-runtime",
+            "xwayland-satellite",
+            "ttf-dejavu",
+            "ttf-liberation",
+            "noto-fonts",
+        ],
     )
     aur_builder_cls.return_value.install_packages.assert_called_once_with(
         "arch", ["pycharm"]
@@ -5051,7 +5059,16 @@ def test_converge_installs_pycharm_standalone_on_debian(tmp_path: Path) -> None:
     )
     provisioner_cls.return_value.provision_xwayland_satellite.assert_called_once_with()
     provisioner_cls.return_value.provision_packages.assert_called_once_with(
-        "debian", ["bash", "curl", "tar", "gzip"]
+        "debian",
+        [
+            "bash",
+            "curl",
+            "tar",
+            "gzip",
+            "fonts-dejavu",
+            "fonts-liberation",
+            "fonts-noto-core",
+        ],
     )
 
 
