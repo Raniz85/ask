@@ -176,11 +176,13 @@ class Provisioner:
             return
         logger.debug("refreshing the arch signing keys in %r", self.container.name)
         # the image's keyring may not trust the key signing the new keyring
-        # package; refresh the master key signatures from the keyservers
-        # first, then reinstall archlinux-keyring so pacman can verify it
+        # package; sync the master key signatures over WKD (HTTPS, unlike the
+        # HKP keyservers pacman-key --refresh-keys uses, which can stall)
+        # under a timeout so a blocked network fails fast instead of hanging
+        # converge, then reinstall archlinux-keyring so pacman can verify it
         # before the full system upgrade runs
         for command in (
-            ["pacman-key", "--refresh-keys"],
+            ["timeout", "300", "archlinux-keyring-wkd-sync"],
             ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
         ):
             result = self.container.run_command(command)

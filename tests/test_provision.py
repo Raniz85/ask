@@ -502,11 +502,12 @@ def test_refresh_arch_signing_keys_refreshes_the_keyring() -> None:
     ) as run_command:
         provisioner.refresh_signing_keys("arch")
 
-    # then fresh master key signatures are pulled from the keyservers first,
-    # and only then is the keyring package reinstalled, so pacman can verify
-    # it against the refreshed trust path before any other package install
+    # then fresh master key signatures are synced over WKD (HTTPS, fast)
+    # under a timeout so a stalled keyserver cannot hang converge, and only
+    # then is the keyring package reinstalled, so pacman can verify it
+    # against the refreshed trust path before any other package install
     assert [c.args[0] for c in run_command.call_args_list] == [
-        ["pacman-key", "--refresh-keys"],
+        ["timeout", "300", "archlinux-keyring-wkd-sync"],
         ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
     ]
 
@@ -553,7 +554,7 @@ def test_refresh_signing_keys_error_includes_the_commands_output() -> None:
         provisioner.refresh_signing_keys("arch")
 
     message = str(exc_info.value)
-    assert "`pacman-key --refresh-keys`" in message
+    assert "`timeout 300 archlinux-keyring-wkd-sync`" in message
     assert "unknown trust" in message
     assert "failed to commit transaction" in message
 

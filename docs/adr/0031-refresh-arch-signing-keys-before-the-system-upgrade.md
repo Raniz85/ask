@@ -23,22 +23,24 @@ only fix is making sure the keyring itself is current before that upgrade.
 On converge, for the `arch` distribution only, right after attaching the
 shared pacman cache and before any packages are installed, Ask runs:
 
-- `pacman-key --refresh-keys`
+- `timeout 300 archlinux-keyring-wkd-sync`
 - `pacman -Sy --noconfirm archlinux-keyring`
 
-The refresh comes first: the image's keyring can lack the trust path for
-the key signing the new keyring package ("signature from ... is unknown
-trust"), and refreshing master key signatures from the keyservers repairs
-that before pacman has to verify the reinstall. Both run as root in the
-container and fail the converge on a non-zero exit. Debian needs nothing:
-apt keys are installed per-repository with `signed-by` and rotate with
-those repositories.
+The sync comes first and runs under a timeout: the image's keyring can lack
+the trust path for the key signing the new keyring package ("signature from
+... is unknown trust"). WKD syncs the master key signatures over HTTPS;
+plain `pacman-key --refresh-keys` uses the HKP keyservers, which stall on
+blocked networks and hung converge until killed. Both steps run as root in
+the container and fail the converge on a non-zero exit. Debian needs
+nothing: apt keys are installed per-repository with `signed-by` and rotate
+with those repositories.
 
 ## Consequences
 
 - A converge that upgrades `archlinux-keyring` upgrades it in a dedicated
   step with fresh, refreshed keys instead of mid-`-Syu` with stale ones.
-- The refresh needs network access to the keyservers on every arch converge,
-  like the package sync it precedes.
+- The WKD sync needs HTTPS access to the Arch key directory on every arch
+  converge, and is capped at 5 minutes so a blocked network fails fast.
+
 - Two extra pacman invocations per arch converge; negligible next to the
   full upgrade they protect.
