@@ -493,12 +493,21 @@ def test_provision_packages_raises_for_an_unsupported_distribution() -> None:
 
 
 def test_refresh_arch_signing_keys_refreshes_the_keyring() -> None:
-    # given a provisioner on an arch container
+    # given a provisioner on an arch container with an outdated keyring
     provisioner = Provisioner(Container("my-project"))
 
     # when the signing keys are refreshed
     with patch.object(
-        Container, "run_command", return_value=_completed(0)
+        Container,
+        "run_command",
+        side_effect=[
+            _completed(0),  # pacman -Sy: sync databases
+            _completed(
+                0, "archlinux-keyring 20251025-1 -> 20251209-1\n"
+            ),  # -Qu: outdated
+            _completed(0),  # wkd-sync
+            _completed(0),  # reinstall archlinux-keyring
+        ],
     ) as run_command:
         provisioner.refresh_signing_keys("arch")
 
@@ -507,8 +516,32 @@ def test_refresh_arch_signing_keys_refreshes_the_keyring() -> None:
     # then is the keyring package reinstalled, so pacman can verify it
     # against the refreshed trust path before any other package install
     assert [c.args[0] for c in run_command.call_args_list] == [
+        ["pacman", "-Sy", "--noconfirm"],
+        ["pacman", "-Qu", "archlinux-keyring"],
         ["timeout", "300", "archlinux-keyring-wkd-sync"],
         ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
+    ]
+
+
+def test_refresh_signing_keys_is_a_no_op_when_the_keyring_is_current() -> None:
+    # given a provisioner on an arch container whose keyring is up to date
+    provisioner = Provisioner(Container("my-project"))
+
+    # when the signing keys are refreshed
+    with patch.object(
+        Container,
+        "run_command",
+        side_effect=[
+            _completed(0),  # pacman -Sy: sync databases
+            _completed(1),  # pacman -Qu: nothing to upgrade
+        ],
+    ) as run_command:
+        provisioner.refresh_signing_keys("arch")
+
+    # then no key refresh runs: the slow WKD sync and reinstall are skipped
+    assert [c.args[0] for c in run_command.call_args_list] == [
+        ["pacman", "-Sy", "--noconfirm"],
+        ["pacman", "-Qu", "archlinux-keyring"],
     ]
 
 
@@ -531,7 +564,15 @@ def test_refresh_signing_keys_raises_when_the_refresh_fails() -> None:
     # when refreshing the signing keys
     # then a provisioning error is raised
     with (
-        patch.object(Container, "run_command", return_value=_completed(1)),
+        patch.object(
+            Container,
+            "run_command",
+            side_effect=[
+                _completed(0),  # pacman -Sy
+                _completed(0, "archlinux-keyring 20251025-1 -> 20251209-1\n"),  # -Qu
+                _completed(1),  # wkd-sync
+            ],
+        ),
         pytest.raises(ProvisioningError, match="signing keys"),
     ):
         provisioner.refresh_signing_keys("arch")
@@ -548,7 +589,15 @@ def test_refresh_signing_keys_error_includes_the_commands_output() -> None:
     # when refreshing the signing keys
     # then the error names the failing command and carries its output
     with (
-        patch.object(Container, "run_command", return_value=failure),
+        patch.object(
+            Container,
+            "run_command",
+            side_effect=[
+                _completed(0),  # pacman -Sy
+                _completed(0, "archlinux-keyring 20251025-1 -> 20251209-1\n"),  # -Qu
+                failure,  # wkd-sync
+            ],
+        ),
         pytest.raises(ProvisioningError) as exc_info,
     ):
         provisioner.refresh_signing_keys("arch")

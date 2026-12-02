@@ -175,6 +175,17 @@ class Provisioner:
             # apt keys are installed per-repository with signed-by
             return
         logger.debug("refreshing the arch signing keys in %r", self.container.name)
+        # refresh the sync databases so the check below sees the current
+        # repository state, then ask pacman whether archlinux-keyring is
+        # actually outdated: when it is current, refreshing the keys is a no-op
+        self._run_keyring_command(["pacman", "-Sy", "--noconfirm"])
+        check = self.container.run_command(["pacman", "-Qu", "archlinux-keyring"])
+        if check.returncode != 0:
+            logger.debug(
+                "archlinux-keyring is up to date in %r, skipping the key refresh",
+                self.container.name,
+            )
+            return
         # the image's keyring may not trust the key signing the new keyring
         # package; sync the master key signatures over WKD (HTTPS, unlike the
         # HKP keyservers pacman-key --refresh-keys uses, which can stall)
@@ -185,14 +196,17 @@ class Provisioner:
             ["timeout", "300", "archlinux-keyring-wkd-sync"],
             ["pacman", "-Sy", "--noconfirm", "archlinux-keyring"],
         ):
-            result = self.container.run_command(command)
-            if result.returncode != 0:
-                output = (result.stderr or result.stdout).strip()
-                raise ProvisioningError(
-                    f"Refreshing the signing keys failed: "
-                    f"`{shlex.join(command)}` exited with status "
-                    f"{result.returncode}" + (f":\n{output}" if output else ".")
-                )
+            self._run_keyring_command(command)
+
+    def _run_keyring_command(self, command: list[str]) -> None:
+        result = self.container.run_command(command)
+        if result.returncode != 0:
+            output = (result.stderr or result.stdout).strip()
+            raise ProvisioningError(
+                f"Refreshing the signing keys failed: "
+                f"`{shlex.join(command)}` exited with status "
+                f"{result.returncode}" + (f":\n{output}" if output else ".")
+            )
 
     def share_pacman_cache(self) -> None:
         incus.ensure_storage_volume(_PACMAN_CACHE_POOL, _PACMAN_CACHE_VOLUME)
