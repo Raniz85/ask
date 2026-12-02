@@ -105,6 +105,10 @@ class JetbrainsIde(Ide):
         default_factory=lambda: list(_JETBRAINS_STATE_PATHS)
     )
 
+    # most JetBrains AUR packages ship the runtime as a separate <pkg>-jre
+    # package; pycharm bundles the JBR and has no pycharm-jre package
+    aur_jre_package: bool = True
+
     @property
     def aur_package(self) -> str:
         return self.name
@@ -112,13 +116,10 @@ class JetbrainsIde(Ide):
     def packages_for(self, distribution: str) -> list[str]:
         packages = resolve_packages(self.packages, distribution)
         if distribution == "arch":
-            # the bundled JetBrains runtime ships as a separate <pkg>-jre AUR
-            # package and is what the IDE should run on
-            return [
-                f"aur:{self.aur_package}",
-                f"aur:{self.aur_package}-jre",
-                *packages,
-            ]
+            aur_packages = [f"aur:{self.aur_package}"]
+            if self.aur_jre_package:
+                aur_packages.append(f"aur:{self.aur_package}-jre")
+            return [*aur_packages, *packages]
         return packages
 
 
@@ -126,6 +127,7 @@ class JetbrainsIde(Ide):
 class Pycharm(JetbrainsIde):
     name: str = "pycharm"
     code: str = "PCP"
+    aur_jre_package: bool = False
 
 
 @dataclass(frozen=True)

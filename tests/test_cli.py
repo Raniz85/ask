@@ -5037,7 +5037,7 @@ def test_converge_provisions_the_ides_official_packages(tmp_path: Path) -> None:
         ],
     )
     aur_builder_cls.return_value.install_packages.assert_called_once_with(
-        "arch", ["pycharm", "pycharm-jre"]
+        "arch", ["pycharm"]
     )
 
 

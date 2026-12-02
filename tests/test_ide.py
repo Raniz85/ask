@@ -24,11 +24,11 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
     # when inspecting its properties
     pycharm = Pycharm()
 
-    # then its arch packages include the AUR package and xwayland-satellite,
-    # and its state paths cover the JetBrains config directories
+    # then its arch packages include the AUR package (which bundles the JBR,
+    # so no pycharm-jre) and xwayland-satellite, and its state paths cover
+    # the JetBrains config directories
     assert pycharm.packages_for("arch") == [
         "aur:pycharm",
-        "aur:pycharm-jre",
         "java-runtime",
         "xwayland-satellite",
         "ttf-dejavu",
