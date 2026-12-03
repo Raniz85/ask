@@ -3,7 +3,7 @@ import logging
 import re
 import shlex
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -250,6 +250,9 @@ def _remove_device(container_name: str, device_name: str) -> None:
 @dataclass(frozen=True)
 class Container:
     name: str
+    # device names from the instance's JSON listing, fetched once per
+    # container and dropped whenever the container's devices change
+    _devices: set[str] | None = field(default=None, compare=False, repr=False)
 
     @staticmethod
     def create(name: str, distribution: str) -> "Container":
@@ -308,6 +311,7 @@ class Container:
             device_name_for(new_path),
             Mount(host_path=new_path, container_path=new_path),
         )
+        self._devices_changed()
 
     def run_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         full_command = ["incus", "exec", self.name, "--disable-stdin", "--", *command]
@@ -373,12 +377,23 @@ class Container:
     def _device_names(self) -> set[str]:
         # `incus config device list` renders a table (not bare names) on
         # recent Incus versions, so read the device map from the instance's
-        # JSON listing instead, which is stable across versions
-        result = _incus(["incus", "list", self.name, "--format", "json"], capture=True)
-        for instance in json.loads(result.stdout):
-            if instance["name"] == self.name:
-                return set(instance.get("devices") or {})
-        return set()
+        # JSON listing instead, which is stable across versions; the listing
+        # is fetched once and reused until the container's devices change
+        devices = self._devices
+        if devices is None:
+            result = _incus(
+                ["incus", "list", self.name, "--format", "json"], capture=True
+            )
+            devices = set()
+            for instance in json.loads(result.stdout):
+                if instance["name"] == self.name:
+                    devices = set(instance.get("devices") or {})
+                    break
+            object.__setattr__(self, "_devices", devices)
+        return devices
+
+    def _devices_changed(self) -> None:
+        object.__setattr__(self, "_devices", None)
 
     def _bind_devices(self) -> set[str]:
         return {d for d in self._device_names() if d.startswith("bind-")}
@@ -513,10 +528,12 @@ class Container:
     def add_gui_device(self, mount: Mount) -> None:
         device_name = device_name_for(mount.container_path, prefix="gui")
         _add_disk_device(self.name, device_name, mount)
+        self._devices_changed()
 
     def remove_gui_device(self, mount: Mount) -> None:
         device_name = device_name_for(mount.container_path, prefix="gui")
         _remove_device(self.name, device_name)
+        self._devices_changed()
 
     def attach_volume(
         self, pool: str, volume: str, device_name: str, path: Path
@@ -536,6 +553,7 @@ class Container:
                 str(path),
             ]
         )
+        self._devices_changed()
 
     def converge(self, mounts: list[Mount]) -> None:
         desired = {device_name_for(mount.container_path): mount for mount in mounts}
@@ -547,3 +565,6 @@ class Container:
 
         for device_name, mount in to_add.items():
             _add_disk_device(self.name, device_name, mount)
+
+        if to_remove or to_add:
+            self._devices_changed()

@@ -1316,6 +1316,49 @@ def test_device_names_are_empty_when_the_container_is_not_listed() -> None:
     assert names == set()
 
 
+def test_device_names_are_listed_once_until_the_containers_devices_change() -> None:
+    # given a container whose device names are read twice
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root")
+
+        assert container._device_names() == {"root"}
+        assert container._device_names() == {"root"}
+
+        # then the JSON listing was fetched only once
+        list_calls = [c for c in run.call_args_list if "list" in c.args[0]]
+        assert len(list_calls) == 1
+
+        # when a volume is attached and the listing now includes its device
+        run.return_value = _list_devices_result("root", "pacman-cache")
+        container.attach_volume(
+            "default", "ask-pacman", "pacman-cache", Path("/var/cache/pacman/pkg")
+        )
+
+        # then the device names are re-fetched after the change
+        assert container._device_names() == {"root", "pacman-cache"}
+        list_calls = [c for c in run.call_args_list if "list" in c.args[0]]
+        assert len(list_calls) == 2
+
+
+def test_converge_refreshes_the_device_listing_after_changing_devices() -> None:
+    # given a container converged with a new bind mount
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result()
+        container.converge(
+            [Mount(host_path=Path("/project"), container_path=Path("/project"))]
+        )
+
+        # when the device listing is read again after the listing grew
+        run.return_value = _list_devices_result("bind--project")
+        assert container._device_names() == {"bind--project"}
+
+    # then the listing was re-fetched once for the post-converge read
+    list_calls = [c for c in run.call_args_list if "list" in c.args[0]]
+    assert len(list_calls) == 2
+
+
 def test_get_trusted_config_digest_returns_none_when_unset() -> None:
     # given a container on which no mise config was ever trusted
     container = Container("my-project")
