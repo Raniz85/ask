@@ -20,7 +20,7 @@ agent = importlib.import_module("ask.agent")
 ide = importlib.import_module("ask.ide")
 tool_manager = importlib.import_module("ask.tool_manager")
 from ask import app
-from ask.config import Config
+from ask.config import ALLOWED_SERVICE_STATES, Config
 from ask.incus import known_distributions
 from ask.manifest import Manifest
 
@@ -163,6 +163,7 @@ def sections() -> dict[str, str]:
     """Render each generation marker's content, keyed by marker name."""
     flavor_schema = TypeAdapter(Config).json_schema()
     defs = flavor_schema["$defs"]
+    manifest_schema = TypeAdapter(Manifest).json_schema()
 
     def config_def(name: str) -> dict:
         return defs[name]
@@ -172,7 +173,7 @@ def sections() -> dict[str, str]:
     return {
         "manifest": "\n".join(
             [
-                *_table(TypeAdapter(Manifest).json_schema(), {}),
+                *_table(manifest_schema, manifest_schema["$defs"]),
                 "",
                 _enum("tool managers", tool_manager.known_names()),
             ]
@@ -190,6 +191,15 @@ def sections() -> dict[str, str]:
                 *_table(config_def("Layer"), defs),
                 "",
                 f"{_enum('IDEs', ide.known_names())} In a flavour, `ides` are configured per layer; the manifest has no `ides` key.",
+            ]
+        ),
+        "services": "\n".join(
+            [
+                "_Unit state tables (`[services]` for system units, `[services.user]` for per-user units):_",
+                "",
+                *_table(config_def("Services"), defs),
+                "",
+                _enum("unit states", sorted(ALLOWED_SERVICE_STATES)),
             ]
         ),
         "agents": "\n".join(

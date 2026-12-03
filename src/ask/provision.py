@@ -21,6 +21,7 @@ from pyinfra.operations import apt, files, pacman, server, systemd
 
 from ask import env, idle, incus
 from ask.agent import AptRepository
+from ask.config import Services
 from ask.errors import AskError
 from ask.ide import Ide, JetbrainsIde, Vscode, Zed
 from ask.tool_manager import config_digest
@@ -386,34 +387,52 @@ class Provisioner:
                     group=user.group_name,
                 )
 
-    def provision_services(self, services: dict[str, str]) -> None:
+    def provision_services(self, services: Services, user: ResolvedUser) -> None:
         logger.debug("provisioning services: %s", services)
         with self.session() as state:
-            for service, state_desired in services.items():
-                if state_desired == "enabled":
-                    add_op(
-                        state,
-                        systemd.service,
-                        service=service,
-                        enabled=True,
-                        running=True,
-                    )
-                elif state_desired == "disabled":
-                    add_op(
-                        state,
-                        systemd.service,
-                        service=service,
-                        enabled=False,
-                        running=False,
-                    )
-                elif state_desired == "masked":
-                    add_op(
-                        state,
-                        systemd.service,
-                        service=service,
-                        masked=True,
-                        running=False,
-                    )
+            for service, state_desired in services.system.items():
+                self._add_service_op(state, service, state_desired)
+            # user units are managed in the user's own systemd session, which
+            # provision_user_session (linger) keeps running
+            for service, state_desired in services.user.items():
+                self._add_service_op(
+                    state,
+                    service,
+                    state_desired,
+                    user_mode=True,
+                    user_name=user.name,
+                )
+
+    def _add_service_op(
+        self, state: State, service: str, state_desired: str, **kwargs: Any
+    ) -> None:
+        if state_desired == "enabled":
+            add_op(
+                state,
+                systemd.service,
+                service=service,
+                enabled=True,
+                running=True,
+                **kwargs,
+            )
+        elif state_desired == "disabled":
+            add_op(
+                state,
+                systemd.service,
+                service=service,
+                enabled=False,
+                running=False,
+                **kwargs,
+            )
+        elif state_desired == "masked":
+            add_op(
+                state,
+                systemd.service,
+                service=service,
+                masked=True,
+                running=False,
+                **kwargs,
+            )
 
     def provision_instance_env(self, variables: dict[str, str]) -> None:
         logger.debug(

@@ -143,6 +143,9 @@ INIT_TEMPLATE = """\
 # [services]
 # "sshd.service" = "enabled"
 # "man-db.timer" = "disabled"
+# Per-user units, managed with `systemctl --user` in the user's session:
+# [services.user]
+# "podman.socket" = "enabled"
 
 # Tool managers to enable for this project. Known tool managers: mise.
 # tool_managers = [
@@ -295,7 +298,10 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
     _print_mounts(console, _all_mounts(resolved), "  ")
 
     console.print("\nservices:")
-    _print_pairs(console, resolved.services, "  ")
+    _print_pairs(console, resolved.services.system, "  ")
+    if resolved.services.user:
+        console.print("  user:")
+        _print_pairs(console, resolved.services.user, "    ")
 
     console.print("\nenvironment:")
     _print_env(console, resolved.instance_env, "  ")
@@ -528,8 +534,8 @@ def _converge_container(
 
     # Provision systemd services
     services = resolved.services
-    if services:
-        provisioner.provision_services(services)
+    if services.system or services.user:
+        provisioner.provision_services(services, user)
 
     # Remove extensions previous converges installed that the configuration
     # no longer lists, then record the desired ones

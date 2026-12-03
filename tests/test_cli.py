@@ -31,7 +31,7 @@ from ask.cli import (
     run,
     stop,
 )
-from ask.config import ConfigError, Flavor, FlavorError, User
+from ask.config import ConfigError, Flavor, FlavorError, Services, User
 from ask.convergence import effective_configuration, fingerprint
 from ask.errors import AskError
 from ask.ide import IdeError, resolve
@@ -1318,6 +1318,7 @@ def test_converge_provisions_services_from_layers(tmp_path: Path) -> None:
     config_path = _flavor_path(tmp_path)
     config_path.write_text(
         _FLAVOR
+        + '[user]\nname = "raniz"\nuid = 1000\n'
         + '[layers.base]\nservices."sshd.service" = "enabled"\nservices."man-db.timer" = "disabled"\n'
     )
 
@@ -1336,10 +1337,15 @@ def test_converge_provisions_services_from_layers(tmp_path: Path) -> None:
 
     # then the resolved services are provisioned
     provisioner_cls.return_value.provision_services.assert_called_once_with(
-        {
-            "sshd.service": "enabled",
-            "man-db.timer": "disabled",
-        }
+        Services(system={"sshd.service": "enabled", "man-db.timer": "disabled"}),
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
     )
 
 
@@ -1351,7 +1357,7 @@ def test_converge_provisions_services_from_manifest(tmp_path: Path) -> None:
         'services."project.service" = "enabled"\nservices."another.service" = "masked"\n'
     )
     config_path = _flavor_path(tmp_path)
-    config_path.write_text(_FLAVOR)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
 
     # when converging from within that project directory
     with (
@@ -1368,10 +1374,61 @@ def test_converge_provisions_services_from_manifest(tmp_path: Path) -> None:
 
     # then the resolved services are provisioned
     provisioner_cls.return_value.provision_services.assert_called_once_with(
-        {
-            "project.service": "enabled",
-            "another.service": "masked",
-        }
+        Services(system={"project.service": "enabled", "another.service": "masked"}),
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
+    )
+
+
+def test_converge_provisions_user_services_from_the_user_sub_table(
+    tmp_path: Path,
+) -> None:
+    # given a project declaring per-user services in the manifest
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[services.user]\n"podman.socket" = "enabled"\n"waybar" = "disabled"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+        + '[layers.base]\nservices."sshd.service" = "enabled"\n'
+    )
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then system and user services are provisioned separately
+    provisioner_cls.return_value.provision_services.assert_called_once_with(
+        Services(
+            system={"sshd.service": "enabled"},
+            user={"podman.socket": "enabled", "waybar.service": "disabled"},
+        ),
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
     )
 
 
@@ -1385,6 +1442,7 @@ def test_converge_manifest_services_override_layer_services(tmp_path: Path) -> N
     config_path = _flavor_path(tmp_path)
     config_path.write_text(
         _FLAVOR
+        + '[user]\nname = "raniz"\nuid = 1000\n'
         + '[layers.base]\nservices."sshd.service" = "enabled"\nservices."conflict.service" = "disabled"\n'
     )
 
@@ -1403,11 +1461,21 @@ def test_converge_manifest_services_override_layer_services(tmp_path: Path) -> N
 
     # then the resolved services are provisioned, with manifest taking precedence
     provisioner_cls.return_value.provision_services.assert_called_once_with(
-        {
-            "sshd.service": "enabled",
-            "conflict.service": "enabled",  # Overridden by manifest
-            "manifest.service": "disabled",
-        }
+        Services(
+            system={
+                "sshd.service": "enabled",
+                "conflict.service": "enabled",  # Overridden by manifest
+                "manifest.service": "disabled",
+            }
+        ),
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
     )
 
 
@@ -4017,6 +4085,7 @@ def test_converge_normalizes_short_service_names_in_manifest(tmp_path: Path) -> 
     config_path = _flavor_path(tmp_path)
     config_path.write_text(
         _FLAVOR
+        + '[user]\nname = "raniz"\nuid = 1000\n'
         + '[layers.base]\nservices."existing.service" = "masked"\nservices."layer.socket" = "enabled"\n'
     )
 
@@ -4035,13 +4104,23 @@ def test_converge_normalizes_short_service_names_in_manifest(tmp_path: Path) -> 
 
     # then the services are normalized (short names get .service suffix)
     provisioner_cls.return_value.provision_services.assert_called_once_with(
-        {
-            "existing.service": "masked",
-            "layer.socket": "enabled",  # Preserved from layer
-            "short.service": "enabled",  # Normalized from manifest
-            "another.service": "disabled",  # Normalized from manifest
-            "full.socket": "masked",  # Preserved from manifest
-        }
+        Services(
+            system={
+                "existing.service": "masked",
+                "layer.socket": "enabled",  # Preserved from layer
+                "short.service": "enabled",  # Normalized from manifest
+                "another.service": "disabled",  # Normalized from manifest
+                "full.socket": "masked",  # Preserved from manifest
+            }
+        ),
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
     )
 
 

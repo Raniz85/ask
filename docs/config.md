@@ -12,15 +12,15 @@ It is defined in a file called _ask.toml_ and is usually checked in and shared b
 
 <!-- ask:gen:manifest -->
 
-| Key             | Type                       | Required | Description                                                                                                                                                                                |
-| --------------- | -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages`      | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                             |
-| `bind_mounts`   | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                                                                            |
-| `services`      | table of string            | no       | systemd services to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Manifest services take precedence over flavour layers. |
-| `tool_managers` | list                       | no       | Tool managers to provision the project's tools with, e.g. `mise`.                                                                                                                          |
-| `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                      |
-| `env`           | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                         |
-| `taskfiles`     | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to this file.                                                                                                      |
+| Key             | Type                       | Required | Description                                                                                                                                                                                                                                                      |
+| --------------- | -------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages`      | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                                   |
+| `bind_mounts`   | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                                                                                                                                                  |
+| `services`      | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers. |
+| `tool_managers` | list                       | no       | Tool managers to provision the project's tools with, e.g. `mise`.                                                                                                                                                                                                |
+| `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                                                                                            |
+| `env`           | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                                                                                               |
+| `taskfiles`     | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to this file.                                                                                                                                                                            |
 
 Known tool managers: `mise`.
 
@@ -79,19 +79,36 @@ The manifest is applied as the topmost layer.
 
 <!-- ask:gen:layer -->
 
-| Key           | Type                       | Required | Description                                                                                                                         |
-| ------------- | -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `bind_mounts` | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                     |
-| `packages`    | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                      |
-| `services`    | table of string            | no       | systemd services to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. |
-| `agents`      | table                      | no       | Agents to enable in the layer; agent names map to `true`/`false` or a settings table.                                               |
-| `ides`        | list                       | no       | IDEs to install and expose in the layer.                                                                                            |
-| `env`         | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                  |
-| `taskfiles`   | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to the file declaring them.                                 |
-| `order`       | integer                    | no       | Layers with lower order are applied first; equal orders are applied in unspecified order. Defaults to `0`.                          |
-| `when`        | table                      | no       | Condition for the layer to apply; `null` means always. Defaults to `null`.                                                          |
+| Key           | Type                       | Required | Description                                                                                                                                                                                                                                     |
+| ------------- | -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bind_mounts` | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                                                                                                                                 |
+| `packages`    | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                  |
+| `services`    | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`) and run in the user's systemd session. |
+| `agents`      | table                      | no       | Agents to enable in the layer; agent names map to `true`/`false` or a settings table.                                                                                                                                                           |
+| `ides`        | list                       | no       | IDEs to install and expose in the layer.                                                                                                                                                                                                        |
+| `env`         | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                                                                              |
+| `taskfiles`   | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to the file declaring them.                                                                                                                                             |
+| `order`       | integer                    | no       | Layers with lower order are applied first; equal orders are applied in unspecified order. Defaults to `0`.                                                                                                                                      |
+| `when`        | table                      | no       | Condition for the layer to apply; `null` means always. Defaults to `null`.                                                                                                                                                                      |
 
 Known IDEs: `clion`, `code`, `datagrip`, `goland`, `idea`, `phpstorm`, `pycharm`, `rider`, `rubymine`, `rustrover`, `webstorm`, `zed`. In a flavour, `ides` are configured per layer; the manifest has no `ides` key.
+
+<!-- /ask:gen -->
+
+### Services
+
+`[services]` maps system unit names to states. The reserved `user` sub-table (`[services.user]`) maps per-user unit names to states; user units are managed with `systemctl --user` in the container user's systemd session.
+
+<!-- ask:gen:services -->
+
+_Unit state tables (`[services]` for system units, `[services.user]` for per-user units):_
+
+| Key      | Type            | Required | Description                                                                                                    |
+| -------- | --------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `system` | table of string | no       | System units managed with `systemctl`; in TOML these are the keys of the `[services]` table itself.            |
+| `user`   | table of string | no       | Per-user units managed with `systemctl --user` in the user's session; in TOML the `[services.user]` sub-table. |
+
+Known unit states: `disabled`, `enabled`, `masked`.
 
 <!-- /ask:gen -->
 

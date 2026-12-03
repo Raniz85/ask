@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from ask.agent import Agent, AgentError, AgentSettings, AgentTable
-from ask.config import ConfigError, Flavor, Layer, LayerWhen
+from ask.config import ConfigError, Flavor, Layer, LayerWhen, Services
 from ask.ide import Ide
 from ask.incus import Mount
 from ask.manifest import Manifest, ResolvedManifest, load
@@ -64,9 +64,29 @@ def test_load_reads_services_from_toml(tmp_path: Path) -> None:
     # when loading the manifest
     manifest = load(manifest_path)
 
-    # then the services are read as a dict
+    # then the services are read as system services
     assert manifest == Manifest(
-        services={"sshd.service": "enabled", "man-db.timer": "disabled"}
+        services=Services(
+            system={"sshd.service": "enabled", "man-db.timer": "disabled"}
+        )
+    )
+
+
+def test_load_reads_user_services_from_the_user_sub_table(tmp_path: Path) -> None:
+    # given a manifest declaring system and per-user services
+    manifest_path = _manifest_file(
+        tmp_path,
+        '[services]\n"sshd.service" = "enabled"\n[services.user]\n"podman.socket" = "enabled"\n',
+    )
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then the user services are split into the user table
+    assert manifest == Manifest(
+        services=Services(
+            system={"sshd.service": "enabled"}, user={"podman.socket": "enabled"}
+        )
     )
 
 
@@ -886,11 +906,14 @@ def test_services_merges_services_from_layers(tmp_path: Path) -> None:
         distribution="arch",
         layers={
             "base": Layer(
-                services={"sshd.service": "enabled", "man-db.timer": "disabled"},
+                services=Services(
+                    system={"sshd.service": "enabled", "man-db.timer": "disabled"},
+                    user={"podman.socket": "enabled"},
+                ),
             ),
             "python": Layer(
                 when=LayerWhen(files=["pyproject.toml"]),
-                services={"cronie.service": "started"},
+                services=Services(system={"cronie.service": "started"}),
             ),
         },
     )
@@ -901,11 +924,14 @@ def test_services_merges_services_from_layers(tmp_path: Path) -> None:
     resolved = ResolvedManifest(Manifest(), flavor, "test", project_dir)
 
     # then the services from both layers are merged
-    assert resolved.services == {
-        "sshd.service": "enabled",
-        "man-db.timer": "disabled",
-        "cronie.service": "started",
-    }
+    assert resolved.services == Services(
+        system={
+            "sshd.service": "enabled",
+            "man-db.timer": "disabled",
+            "cronie.service": "started",
+        },
+        user={"podman.socket": "enabled"},
+    )
 
 
 def test_services_ignores_layers_that_do_not_apply(tmp_path: Path) -> None:
@@ -914,11 +940,11 @@ def test_services_ignores_layers_that_do_not_apply(tmp_path: Path) -> None:
         distribution="arch",
         layers={
             "base": Layer(
-                services={"sshd.service": "enabled"},
+                services=Services(system={"sshd.service": "enabled"}),
             ),
             "python": Layer(
                 when=LayerWhen(files=["pyproject.toml"]),
-                services={"cronie.service": "started"},
+                services=Services(system={"cronie.service": "started"}),
             ),
         },
     )
@@ -929,7 +955,7 @@ def test_services_ignores_layers_that_do_not_apply(tmp_path: Path) -> None:
     resolved = ResolvedManifest(Manifest(), flavor, "test", project_dir)
 
     # then only the services from the base layer are included
-    assert resolved.services == {"sshd.service": "enabled"}
+    assert resolved.services == Services(system={"sshd.service": "enabled"})
 
 
 def test_services_empty_when_no_layers_have_services() -> None:
@@ -939,73 +965,111 @@ def test_services_empty_when_no_layers_have_services() -> None:
     # when resolving the services
     services = resolved.services
 
-    # then services is an empty dict
-    assert services == {}
+    # then services is empty
+    assert services == Services()
 
 
 def test_services_includes_services_from_the_manifest() -> None:
     # given a manifest with services
-    resolved = _resolved({}, Manifest(services={"project.service": "enabled"}))
+    resolved = _resolved(
+        {}, Manifest(services=Services(system={"project.service": "enabled"}))
+    )
 
     # when resolving the services
     services = resolved.services
 
     # then the manifest services are included
-    assert services == {"project.service": "enabled"}
+    assert services == Services(system={"project.service": "enabled"})
 
 
 def test_services_manifest_overrides_layer_services() -> None:
     # given a layer and a manifest both declaring the same service
     resolved = _resolved(
-        {"base": Layer(services={"conflict.service": "disabled"})},
-        Manifest(services={"conflict.service": "enabled"}),
+        {"base": Layer(services=Services(system={"conflict.service": "disabled"}))},
+        Manifest(services=Services(system={"conflict.service": "enabled"})),
     )
 
     # when resolving the services
     services = resolved.services
 
     # then the manifest service takes precedence
-    assert services == {"conflict.service": "enabled"}
+    assert services == Services(system={"conflict.service": "enabled"})
 
 
 def test_services_merges_manifest_and_layer_services() -> None:
     # given a layer and a manifest declaring different services
     resolved = _resolved(
-        {"base": Layer(services={"layer.service": "enabled"})},
-        Manifest(services={"manifest.service": "disabled"}),
+        {"base": Layer(services=Services(system={"layer.service": "enabled"}))},
+        Manifest(services=Services(system={"manifest.service": "disabled"})),
     )
 
     # when resolving the services
     services = resolved.services
 
     # then both services are included
-    assert services == {
-        "layer.service": "enabled",
-        "manifest.service": "disabled",
-    }
+    assert services == Services(
+        system={
+            "layer.service": "enabled",
+            "manifest.service": "disabled",
+        }
+    )
 
 
-def test_services_normalizes_short_names_in_manifest() -> None:
-    # given a manifest with short service names (no suffix) and a layer with full names
+def test_services_merges_user_services_with_manifest_precedence() -> None:
+    # given a layer and a manifest declaring per-user services
     resolved = _resolved(
         {
             "base": Layer(
-                services={"existing.service": "enabled", "docker.socket": "masked"}
+                services=Services(
+                    user={"podman.socket": "disabled", "waybar.service": "enabled"}
+                )
             )
         },
-        Manifest(services={"short": "disabled", "another": "masked"}),
+        Manifest(services=Services(user={"podman.socket": "enabled"})),
+    )
+
+    # when resolving the services
+    services = resolved.services
+
+    # then the user services are merged, manifest taking precedence
+    assert services == Services(
+        user={"podman.socket": "enabled", "waybar.service": "enabled"}
+    )
+
+
+def test_services_normalizes_short_names_in_manifest(tmp_path: Path) -> None:
+    # given a manifest file with short service names (no suffix) and a layer
+    # with full names
+    manifest = load(
+        _manifest_file(
+            tmp_path,
+            'services.short = "disabled"\nservices.another = "masked"\n',
+        )
+    )
+    resolved = _resolved(
+        {
+            "base": Layer(
+                services=Services(
+                    system={"existing.service": "enabled", "docker.socket": "masked"}
+                )
+            )
+        },
+        manifest,
+        tmp_path,
     )
 
     # when resolving the services
     services = resolved.services
 
     # then short service names are normalized to include .service suffix while full names are preserved
-    assert services == {
-        "existing.service": "enabled",
-        "docker.socket": "masked",  # Preserved full name
-        "short.service": "disabled",  # Normalized short name
-        "another.service": "masked",  # Normalized short name
-    }
+    assert services == Services(
+        system={
+            "existing.service": "enabled",
+            "docker.socket": "masked",  # Preserved full name
+            "short.service": "disabled",  # Normalized short name
+            "another.service": "masked",  # Normalized short name
+        }
+    )
 
 
 def test_tool_managers_enables_the_tool_managers_the_manifest_lists() -> None:

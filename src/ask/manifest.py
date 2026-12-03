@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import AfterValidator, Field, StrictStr
+from pydantic import AfterValidator, BeforeValidator, Field, StrictStr
 from pydantic_core import PydanticCustomError
 
 from ask import agent, env, ide, tool_manager
@@ -12,7 +12,8 @@ from ask.config import (
     Flavor,
     HomePath,
     Layer,
-    _normalize_service_dict,
+    Services,
+    _parse_services,
     _validate,
     read_toml,
     resolve_taskfile_paths,
@@ -59,11 +60,12 @@ class Manifest:
         ),
     ] = field(default_factory=list)
     services: Annotated[
-        dict[StrictStr, StrictStr],
+        Services,
+        BeforeValidator(_parse_services),
         Field(
-            description="systemd services to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Manifest services take precedence over flavour layers."
+            description="systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers."
         ),
-    ] = field(default_factory=dict)
+    ] = field(default_factory=Services)
     tool_managers: Annotated[
         list[Annotated[StrictStr, AfterValidator(tool_manager.check_name)]],
         Field(
@@ -93,8 +95,6 @@ class Manifest:
 
 def load(path: Path) -> Manifest:
     data = read_toml(path)
-    if "services" in data:
-        data["services"] = _normalize_service_dict(data["services"])
     m = _validate(path, data, Manifest)
     m.taskfiles = resolve_taskfile_paths(path, m.taskfiles)
     return m
@@ -246,13 +246,16 @@ class ResolvedManifest:
         return [tool_manager.resolve(name) for name in names]
 
     @property
-    def services(self) -> dict[str, str]:
-        services: dict[str, str] = {}
+    def services(self) -> Services:
+        system: dict[str, str] = {}
+        user: dict[str, str] = {}
         for layer in self._flavor_layers():
-            services.update(layer.services)
+            system.update(layer.services.system)
+            user.update(layer.services.user)
         # Manifest services take precedence over layer services
-        services.update(_normalize_service_dict(self.manifest.services))
-        return services
+        system.update(self.manifest.services.system)
+        user.update(self.manifest.services.user)
+        return Services(system=system, user=user)
 
     @property
     def scripts(self) -> dict[str, str]:

@@ -14,6 +14,7 @@ from pyinfra.operations import apt, files, pacman, server, systemd
 
 from ask import idle
 from ask.agent import AptRepository
+from ask.config import Services
 from ask.env import profile_script
 from ask.incus import Container
 from ask.provision import (
@@ -87,10 +88,20 @@ def test_provision_user_connects_before_running_operations() -> None:
     run_ops.assert_called_once_with(state_cls.return_value)
 
 
+_SERVICES_USER = ResolvedUser(
+    name="raniz",
+    uid=1000,
+    shell="zsh",
+    group_name="raniz",
+    gid=1000,
+    extra_groups=[],
+)
+
+
 def test_provision_services_enabled(tmp_path: Path) -> None:
-    # given a provisioner and services to enable
+    # given a provisioner and system services to enable
     provisioner = Provisioner(Container("my-project"))
-    services = {"sshd.service": "enabled"}
+    services = Services(system={"sshd.service": "enabled"})
 
     # when provisioning those services
     with (
@@ -100,7 +111,7 @@ def test_provision_services_enabled(tmp_path: Path) -> None:
         patch("ask.provision.add_op") as add_op,
         patch("ask.provision.run_ops"),
     ):
-        provisioner.provision_services(services)
+        provisioner.provision_services(services, _SERVICES_USER)
 
     # then the systemd operation is called with enabled=True and running=True
     state_cls.return_value.print_output = True
@@ -115,9 +126,9 @@ def test_provision_services_enabled(tmp_path: Path) -> None:
 
 
 def test_provision_services_disabled(tmp_path: Path) -> None:
-    # given a provisioner and services to disable
+    # given a provisioner and system services to disable
     provisioner = Provisioner(Container("my-project"))
-    services = {"sshd.service": "disabled"}
+    services = Services(system={"sshd.service": "disabled"})
 
     # when provisioning those services
     with (
@@ -127,7 +138,7 @@ def test_provision_services_disabled(tmp_path: Path) -> None:
         patch("ask.provision.add_op") as add_op,
         patch("ask.provision.run_ops"),
     ):
-        provisioner.provision_services(services)
+        provisioner.provision_services(services, _SERVICES_USER)
 
     # then the systemd operation is called with enabled=False and running=False
     state_cls.return_value.print_output = True
@@ -142,9 +153,9 @@ def test_provision_services_disabled(tmp_path: Path) -> None:
 
 
 def test_provision_services_masked(tmp_path: Path) -> None:
-    # given a provisioner and services to mask
+    # given a provisioner and system services to mask
     provisioner = Provisioner(Container("my-project"))
-    services = {"sshd.service": "masked"}
+    services = Services(system={"sshd.service": "masked"})
 
     # when provisioning those services
     with (
@@ -154,7 +165,7 @@ def test_provision_services_masked(tmp_path: Path) -> None:
         patch("ask.provision.add_op") as add_op,
         patch("ask.provision.run_ops"),
     ):
-        provisioner.provision_services(services)
+        provisioner.provision_services(services, _SERVICES_USER)
 
     # then the systemd operation is called with masked=True and running=False
     state_cls.return_value.print_output = True
@@ -169,13 +180,15 @@ def test_provision_services_masked(tmp_path: Path) -> None:
 
 
 def test_provision_services_multiple(tmp_path: Path) -> None:
-    # given a provisioner and multiple services
+    # given a provisioner and multiple system services
     provisioner = Provisioner(Container("my-project"))
-    services = {
-        "sshd.service": "enabled",
-        "man-db.timer": "disabled",
-        "cronie.service": "masked",
-    }
+    services = Services(
+        system={
+            "sshd.service": "enabled",
+            "man-db.timer": "disabled",
+            "cronie.service": "masked",
+        }
+    )
 
     # when provisioning those services
     with (
@@ -185,7 +198,7 @@ def test_provision_services_multiple(tmp_path: Path) -> None:
         patch("ask.provision.add_op") as add_op,
         patch("ask.provision.run_ops"),
     ):
-        provisioner.provision_services(services)
+        provisioner.provision_services(services, _SERVICES_USER)
 
     # then the systemd operations are called with the correct parameters
     state_cls.return_value.print_output = True
@@ -214,6 +227,80 @@ def test_provision_services_multiple(tmp_path: Path) -> None:
         ),
     ]
     add_op.assert_has_calls(calls, any_order=True)
+
+
+def test_provision_services_user_units_run_in_the_users_systemd_session(
+    tmp_path: Path,
+) -> None:
+    # given a provisioner and per-user services to enable
+    provisioner = Provisioner(Container("my-project"))
+    services = Services(user={"podman.socket": "enabled"})
+
+    # when provisioning those services
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State") as state_cls,
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_services(services, _SERVICES_USER)
+
+    # then the systemd operation targets the user's session (systemctl --user)
+    state_cls.return_value.print_output = True
+    state_cls.return_value.print_input = True
+    add_op.assert_called_once_with(
+        state_cls.return_value,
+        systemd.service,
+        service="podman.socket",
+        enabled=True,
+        running=True,
+        user_mode=True,
+        user_name="raniz",
+    )
+
+
+def test_provision_services_mixes_system_and_user_units(tmp_path: Path) -> None:
+    # given a provisioner and both system and per-user services
+    provisioner = Provisioner(Container("my-project"))
+    services = Services(
+        system={"sshd.service": "enabled"}, user={"waybar.service": "disabled"}
+    )
+
+    # when provisioning those services
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State") as state_cls,
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_services(services, _SERVICES_USER)
+
+    # then the system unit gets a plain systemctl op, the user unit a --user one
+    state_cls.return_value.print_output = True
+    state_cls.return_value.print_input = True
+    add_op.assert_has_calls(
+        [
+            call(
+                state_cls.return_value,
+                systemd.service,
+                service="sshd.service",
+                enabled=True,
+                running=True,
+            ),
+            call(
+                state_cls.return_value,
+                systemd.service,
+                service="waybar.service",
+                enabled=False,
+                running=False,
+                user_mode=True,
+                user_name="raniz",
+            ),
+        ],
+        any_order=True,
+    )
 
 
 def test_provision_user_enables_output_printing() -> None:

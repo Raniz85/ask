@@ -62,15 +62,22 @@ def normalize_service_name(service: str) -> str:
     return f"{service}.service"
 
 
-def _normalize_service_dict(services: dict[str, str]) -> dict[str, str]:
-    """Normalize service names in a dictionary."""
-    if not isinstance(services, dict):
-        return {}
-    normalized_services = {}
-    for service, state in services.items():
-        normalized_name = normalize_service_name(service)
-        normalized_services[normalized_name] = state
-    return normalized_services
+def _validate_states(states: dict[str, str]) -> dict[str, str]:
+    """Check that every unit state is allowed and normalize the unit names."""
+    normalized: dict[str, str] = {}
+    for service, state in states.items():
+        if state not in ALLOWED_SERVICE_STATES:
+            raise PydanticCustomError(
+                "invalid_service_state",
+                "Invalid service state '{state}' for service '{service}'. Allowed states: {allowed}",
+                {
+                    "state": state,
+                    "service": service,
+                    "allowed": ", ".join(sorted(ALLOWED_SERVICE_STATES)),
+                },
+            )
+        normalized[normalize_service_name(service)] = state
+    return normalized
 
 
 class ConfigError(AskError):
@@ -169,22 +176,65 @@ class LayerWhen:
 BASE_LAYER = "base"
 
 
-def _validate_service_state(
-    value: dict[StrictStr, StrictStr],
-) -> dict[StrictStr, StrictStr]:
-    for service, state in value.items():
-        if state not in ALLOWED_SERVICE_STATES:
-            raise PydanticCustomError(
-                "invalid_service_state",
-                "Invalid service state '{state}' for service '{service}'. Allowed states: {allowed}",
-                {
-                    "state": state,
-                    "service": service,
-                    "allowed": ", ".join(sorted(ALLOWED_SERVICE_STATES)),
-                },
-            )
-    # Normalize the service names
-    return _normalize_service_dict(value)
+_USER_SERVICES_KEY = "user"
+
+
+def _require_state_string(name: str, state: object) -> None:
+    if not isinstance(state, str):
+        raise PydanticCustomError(
+            "service_state",
+            "state for unit '{name}' must be a string",
+            {"name": name},
+        )
+
+
+@dataclass
+class Services:
+    """Systemd units to manage.
+
+    `system` holds system units managed with `systemctl`; `user` holds
+    per-user units managed with `systemctl --user` in the user's session
+    (TOML: `[services.user]`).
+    """
+
+    system: Annotated[
+        dict[StrictStr, StrictStr],
+        AfterValidator(_validate_states),
+        Field(
+            description="System units managed with `systemctl`; in TOML these are the keys of the `[services]` table itself."
+        ),
+    ] = field(default_factory=dict)
+    user: Annotated[
+        dict[StrictStr, StrictStr],
+        AfterValidator(_validate_states),
+        Field(
+            description="Per-user units managed with `systemctl --user` in the user's session; in TOML the `[services.user]` sub-table."
+        ),
+    ] = field(default_factory=dict)
+
+
+def _parse_services(value: object) -> object:
+    """Split a raw `[services]` table into system and `user` unit states."""
+    if not isinstance(value, dict):
+        raise PydanticCustomError(
+            "services_table", "services must be a table of unit names to states"
+        )
+    system: dict[str, str] = {}
+    user: dict[str, str] = {}
+    for name, state in value.items():
+        if name == _USER_SERVICES_KEY:
+            if not isinstance(state, dict):
+                raise PydanticCustomError(
+                    "user_services_table",
+                    "'services.user' must be a table of unit names to states",
+                )
+            for user_name, user_state in state.items():
+                _require_state_string(user_name, user_state)
+                user[user_name] = user_state
+        else:
+            _require_state_string(name, state)
+            system[name] = state
+    return {"system": system, "user": user}
 
 
 @dataclass
@@ -203,12 +253,12 @@ class Layer:
         ),
     ] = field(default_factory=list)
     services: Annotated[
-        dict[StrictStr, StrictStr],
-        AfterValidator(_validate_service_state),
+        Services,
+        BeforeValidator(_parse_services),
         Field(
-            description="systemd services to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`."
+            description="systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`) and run in the user's systemd session."
         ),
-    ] = field(default_factory=dict)
+    ] = field(default_factory=Services)
     agents: Annotated[
         AgentTable,
         BeforeValidator(agent.to_table),

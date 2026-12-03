@@ -583,7 +583,10 @@ def test_load_accepts_valid_service_states(tmp_path: Path) -> None:
         config = load(flavor_dir)
 
         # then it succeeds and the service state is preserved
-        assert config.flavors["arch"].layers["base"].services["sshd.service"] == state
+        assert (
+            config.flavors["arch"].layers["base"].services.system["sshd.service"]
+            == state
+        )
 
 
 def test_load_preserves_full_service_names(tmp_path: Path) -> None:
@@ -604,7 +607,7 @@ def test_load_preserves_full_service_names(tmp_path: Path) -> None:
     config = load(flavor_dir)
 
     # then full service names are preserved
-    services = config.flavors["arch"].layers["base"].services
+    services = config.flavors["arch"].layers["base"].services.system
     assert services["sshd.service"] == "enabled"
     assert services["docker.socket"] == "disabled"
     assert services["man-db.timer"] == "masked"
@@ -627,7 +630,7 @@ def test_load_normalizes_short_service_names(tmp_path: Path) -> None:
     config = load(flavor_dir)
 
     # then short service names are normalized to include .service suffix
-    services = config.flavors["arch"].layers["base"].services
+    services = config.flavors["arch"].layers["base"].services.system
     assert services["sshd.service"] == "enabled"
     assert services["docker.service"] == "disabled"
 
@@ -651,6 +654,70 @@ def test_load_rejects_invalid_service_states(tmp_path: Path) -> None:
     assert "Invalid service state 'invalid_state' for service 'sshd.service'" in str(
         excinfo.value
     )
+
+
+def test_load_reads_user_services_from_the_user_sub_table(tmp_path: Path) -> None:
+    # given a flavour with system and per-user services
+    flavors_dir = _flavor_file(
+        tmp_path,
+        """
+        distribution = "arch"
+        default = true
+        [layers.base.services]
+        "sshd.service" = "enabled"
+        [layers.base.services.user]
+        "podman.socket" = "enabled"
+        "waybar" = "disabled"
+        """,
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then system and user services are split, with short names normalized
+    services = config.flavors["arch"].layers["base"].services
+    assert services.system == {"sshd.service": "enabled"}
+    assert services.user == {"podman.socket": "enabled", "waybar.service": "disabled"}
+
+
+def test_load_rejects_invalid_state_in_user_services(tmp_path: Path) -> None:
+    # given a flavour with an invalid state in the user services table
+    flavors_dir = _flavor_file(
+        tmp_path,
+        """
+        distribution = "arch"
+        default = true
+        [layers.base.services.user]
+        "podman.socket" = "started"
+        """,
+    )
+
+    # when loading the config
+    # then it raises a ConfigError
+    with pytest.raises(ConfigError) as excinfo:
+        load(flavors_dir)
+    assert "Invalid service state 'started' for service 'podman.socket'" in str(
+        excinfo.value
+    )
+
+
+def test_load_rejects_user_services_given_as_a_single_state(tmp_path: Path) -> None:
+    # given a flavour where services.user is a state string, not a table
+    flavors_dir = _flavor_file(
+        tmp_path,
+        """
+        distribution = "arch"
+        default = true
+        [layers.base]
+        services.user = "enabled"
+        """,
+    )
+
+    # when loading the config
+    # then it raises a ConfigError
+    with pytest.raises(ConfigError) as excinfo:
+        load(flavors_dir)
+    assert "'services.user' must be a table" in str(excinfo.value)
 
 
 def test_load_rejects_unknown_fields_in_layers(tmp_path: Path) -> None:
