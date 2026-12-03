@@ -371,11 +371,14 @@ class Container:
         return result.returncode
 
     def _device_names(self) -> set[str]:
-        result = _incus(
-            ["incus", "config", "device", "list", self.name],
-            capture=True,
-        )
-        return set(result.stdout.splitlines())
+        # `incus config device list` renders a table (not bare names) on
+        # recent Incus versions, so read the device map from the instance's
+        # JSON listing instead, which is stable across versions
+        result = _incus(["incus", "list", self.name, "--format", "json"], capture=True)
+        for instance in json.loads(result.stdout):
+            if instance["name"] == self.name:
+                return set(instance.get("devices") or {})
+        return set()
 
     def _bind_devices(self) -> set[str]:
         return {d for d in self._device_names() if d.startswith("bind-")}

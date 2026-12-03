@@ -162,9 +162,20 @@ def test_device_name_for_uses_the_given_prefix() -> None:
     )
 
 
-def _list_devices_result(*names: str) -> subprocess.CompletedProcess:
+def _list_devices_result(
+    *names: str, container_name: str = "my-project"
+) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(
-        args=[], returncode=0, stdout="".join(f"{n}\n" for n in names)
+        args=[],
+        returncode=0,
+        stdout=json.dumps(
+            [
+                {
+                    "name": container_name,
+                    "devices": {name: {"type": "disk"} for name in names},
+                }
+            ]
+        ),
     )
 
 
@@ -1269,6 +1280,42 @@ def test_attach_volume_does_not_reattach_an_already_attached_volume() -> None:
     assert attach_calls == []
 
 
+def test_device_names_are_read_from_the_instance_json_listing() -> None:
+    # given a container whose devices are listed in the JSON instance
+    # listing ("incus config device list" renders a table on recent Incus
+    # versions, so its default output cannot be parsed as bare names)
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root", "pacman-cache")
+
+        # when listing the container's device names
+        names = container._device_names()
+
+    # then they come from the "devices" map of `incus list --format json`
+    assert names == {"root", "pacman-cache"}
+    run.assert_any_call(
+        ["incus", "list", "my-project", "--format", "json"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_device_names_are_empty_when_the_container_is_not_listed() -> None:
+    # given no instance in the JSON listing (e.g. the container was deleted)
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="[]"
+        )
+
+        # when listing the container's device names
+        names = container._device_names()
+
+    # then there are none
+    assert names == set()
+
+
 def test_get_trusted_config_digest_returns_none_when_unset() -> None:
     # given a container on which no mise config was ever trusted
     container = Container("my-project")
@@ -1452,7 +1499,9 @@ def test_move_bind_mount_replaces_the_device_for_the_old_path_with_one_for_the_n
     new_path = tmp_path / "new-project"
     container = Container("new-project")
     with patch("ask.incus.subprocess.run") as run:
-        run.return_value = _list_devices_result(device_name_for(old_path))
+        run.return_value = _list_devices_result(
+            device_name_for(old_path), container_name="new-project"
+        )
 
         # when moving the bind mount to the new path
         container.move_bind_mount(old_path, new_path)
@@ -1495,7 +1544,7 @@ def test_move_bind_mount_adds_the_device_when_the_old_one_is_absent(
     new_path = tmp_path / "new-project"
     container = Container("new-project")
     with patch("ask.incus.subprocess.run") as run:
-        run.return_value = _list_devices_result()
+        run.return_value = _list_devices_result(container_name="new-project")
 
         # when moving the bind mount to the new path
         container.move_bind_mount(old_path, new_path)
