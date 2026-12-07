@@ -27,7 +27,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y just
 
       - name: Check formatting
-        uses: dprint/check@371a959e3c77f34a76a03d2c50df2e3f2302d016 # 2.6
+        uses: dprint/check@84bad67496489d795764b52b60d0667746b2961f # 2.7
 
       - name: Check everything else
         run: |
