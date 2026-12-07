@@ -12,6 +12,7 @@ from ask.config import (
     Flavor,
     HomePath,
     Layer,
+    ManagedFile,
     Services,
     _parse_services,
     _validate,
@@ -91,6 +92,12 @@ class Manifest:
             description="Extra pyinfra taskfiles to run last during converge; paths are relative to this file."
         ),
     ] = field(default_factory=list)
+    files: Annotated[
+        list[ManagedFile],
+        Field(
+            description="Files to write in the container; entries override flavour layers for the same path."
+        ),
+    ] = field(default_factory=list)
 
 
 def load(path: Path) -> Manifest:
@@ -167,6 +174,14 @@ class ResolvedManifest:
         for layer in self._configured_layers():
             taskfiles += layer.taskfiles
         return list(dict.fromkeys(taskfiles))
+
+    @property
+    def files(self) -> list[ManagedFile]:
+        merged: dict[Path, ManagedFile] = {}
+        for layer in self._configured_layers():
+            for file in layer.files:
+                merged[file.path] = file
+        return list(merged.values())
 
     @property
     def packages(self) -> list[str]:

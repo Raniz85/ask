@@ -57,6 +57,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
                 "name": "base",
                 "bind_mounts": [],
                 "taskfiles": [],
+                "files": [],
                 "packages": ["git"],
                 "agents": {
                     "entries": {
@@ -72,6 +73,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
         ],
         "manifest": {
             "taskfiles": [],
+            "files": [],
             "packages": ["ripgrep"],
             "bind_mounts": ["/src"],
             "tool_managers": ["mise"],

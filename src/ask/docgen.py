@@ -202,6 +202,13 @@ def sections() -> dict[str, str]:
                 _enum("unit states", sorted(ALLOWED_SERVICE_STATES)),
             ]
         ),
+        "files": "\n".join(
+            [
+                "_Files to write in the container (`[[files]]` in ask.toml, `[[layers.<layer>.files]]` in a flavour):_",
+                "",
+                *_table(config_def("ManagedFile"), defs),
+            ]
+        ),
         "agents": "\n".join(
             [
                 "_Per-agent settings (`[layers.<layer>.agents.<name>]`, or `true`/`false` shorthand):_",

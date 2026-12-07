@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from ask.agent import Agent, AgentError, AgentSettings, AgentTable
-from ask.config import ConfigError, Flavor, Layer, LayerWhen, Services
+from ask.config import ConfigError, Flavor, Layer, LayerWhen, ManagedFile, Services
 from ask.ide import Ide
 from ask.incus import Mount
 from ask.manifest import Manifest, ResolvedManifest, load
@@ -232,6 +232,96 @@ def test_load_rejects_unknown_tool_managers(tmp_path: Path) -> None:
     assert error.value.problems == [
         "tool_managers.1: unknown tool manager 'asdf' (known: mise)"
     ]
+
+
+def test_load_reads_files_from_toml(tmp_path: Path) -> None:
+    # given a manifest file declaring files with content, mode, owner and group
+    manifest_path = _manifest_file(
+        tmp_path,
+        """[[files]]
+path = "/etc/motd"
+content = "hello\\n"
+mode = 0o644
+user = "raniz"
+group = "raniz"
+""",
+    )
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then the files are read
+    assert manifest.files == [
+        ManagedFile(
+            path=Path("/etc/motd"),
+            content="hello\n",
+            mode=0o644,
+            user="raniz",
+            group="raniz",
+        )
+    ]
+
+
+def test_load_rejects_a_manifest_file_without_content(tmp_path: Path) -> None:
+    # given a manifest declaring a file without content
+    manifest_path = _manifest_file(tmp_path, '[[files]]\npath = "/etc/motd"\n')
+
+    # when loading the manifest
+    with pytest.raises(ConfigError) as error:
+        load(manifest_path)
+
+    # then the missing content is reported at the file's location
+    assert error.value.problems == ["files.0.content: Field required"]
+
+
+def test_files_applies_layers_before_the_project() -> None:
+    # given a manifest with its own file, and a flavour layer with another
+    layer_file = ManagedFile(path=Path("/layer/file"), content="layer\n")
+    project_file = ManagedFile(path=Path("/project/file"), content="project\n")
+    resolved = _resolved(
+        {"base": Layer(files=[layer_file])}, Manifest(files=[project_file])
+    )
+
+    # when resolving the files
+    # then the layer's files come first, then the manifest's
+    assert resolved.files == [layer_file, project_file]
+
+
+def test_files_later_layers_override_earlier_ones_for_the_same_path() -> None:
+    # given a base layer and a later layer both writing the same path, and a
+    # manifest writing another path
+    base_file = ManagedFile(path=Path("/etc/motd"), content="base\n")
+    override = ManagedFile(path=Path("/etc/motd"), content="override\n", mode=0o600)
+    project_file = ManagedFile(path=Path("/etc/issue"), content="project\n")
+    resolved = _resolved(
+        {"base": Layer(files=[base_file]), "extra": Layer(order=1, files=[override])},
+        Manifest(files=[project_file]),
+    )
+
+    # when resolving the files
+    # then the later entry wins for the shared path and keeps its position,
+    # and the manifest's file follows
+    assert resolved.files == [override, project_file]
+
+
+def test_files_leaves_out_layers_that_are_not_applied(tmp_path: Path) -> None:
+    # given a flavour with a base layer and a layer applying to a file the
+    # project doesn't contain, each writing a file
+    (tmp_path / "Cargo.toml").write_text("")
+    base_file = ManagedFile(path=Path("/base/file"), content="base\n")
+    skipped_file = ManagedFile(path=Path("/skipped/file"), content="skipped\n")
+    resolved = _resolved(
+        {
+            "base": Layer(files=[base_file]),
+            "python": Layer(
+                when=LayerWhen(files=["pyproject.toml"]), files=[skipped_file]
+            ),
+        }
+    )
+
+    # when resolving the files
+    # then only the applied layer's file is included
+    assert resolved.files == [base_file]
 
 
 _NO_PROJECT_FILES = Path("/nonexistent-project")

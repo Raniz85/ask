@@ -95,6 +95,13 @@ extensions = [
   "modern-web-guidance",
 ]
 
+[[layers.base.files]]
+path = "~/.ssh/authorized_keys"
+content = """\
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILq0VbbeTeq6b666EtGuXVyI9VWHRG+AosiHstX7ulf5 user@host\
+  """
+mode = 0o400
+
 [layers.cmake]
 # If multiple layers are applied, ordering _may_ be important.
 # Defaults to 0. Layers with equal order are applied in an unspecified order which may not be stable

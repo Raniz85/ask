@@ -14,7 +14,7 @@ from pyinfra.operations import apt, files, pacman, server, systemd
 
 from ask import idle
 from ask.agent import AptRepository
-from ask.config import Services
+from ask.config import ManagedFile, Services
 from ask.env import profile_script
 from ask.incus import Container
 from ask.provision import (
@@ -2498,6 +2498,261 @@ def test_provision_instance_env_puts_the_profile_script_in_place() -> None:
     assert add_op.call_args.kwargs["src"].getvalue() == profile_script(
         {"EDITOR": "nvim"}
     )
+
+
+def test_provision_files_puts_each_file_with_its_content_and_metadata() -> None:
+    # given a provisioner, a resolved user, and files with content, mode, user
+    # and group, one under the user's home and one outside it
+    provisioner = Provisioner(Container("my-project"))
+    user = ResolvedUser(
+        name="raniz",
+        uid=1000,
+        shell="zsh",
+        group_name="raniz",
+        gid=1000,
+        extra_groups=[],
+    )
+    managed = [
+        ManagedFile(
+            path=Path("/etc/motd"),
+            content="hello\n",
+            mode=0o644,
+            user="root",
+            group="root",
+        ),
+        ManagedFile(path=Path("/home/raniz/.profile"), content="export A=1\n"),
+        ManagedFile(path=Path("/home/raniz/.config/ask/config.toml"), content="[x]\n"),
+    ]
+    # when provisioning those files
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State") as state_cls,
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_files(managed, user)
+
+    # then each file is put with its content and, when set, mode, user and
+    # group; the home file defaults to the container user and its group, and
+    # missing parent directories under the home are created owned by the user
+    assert add_op.call_args_list == [
+        call(
+            state_cls.return_value,
+            files.directory,
+            path="/home/raniz/.config",
+            user="raniz",
+            group="raniz",
+        ),
+        call(
+            state_cls.return_value,
+            files.directory,
+            path="/home/raniz/.config/ask",
+            user="raniz",
+            group="raniz",
+        ),
+        call(
+            state_cls.return_value,
+            files.put,
+            src=ANY,
+            dest="/etc/motd",
+            user="root",
+            group="root",
+            mode="0o644",
+        ),
+        call(
+            state_cls.return_value,
+            files.put,
+            src=ANY,
+            dest="/home/raniz/.profile",
+            user="raniz",
+            group="raniz",
+        ),
+        call(
+            state_cls.return_value,
+            files.put,
+            src=ANY,
+            dest="/home/raniz/.config/ask/config.toml",
+            user="raniz",
+            group="raniz",
+        ),
+    ]
+    assert add_op.call_args_list[2].kwargs["src"].getvalue() == "hello\n"
+    assert add_op.call_args_list[3].kwargs["src"].getvalue() == "export A=1\n"
+    assert add_op.call_args_list[4].kwargs["src"].getvalue() == "[x]\n"
+
+
+def test_provision_files_does_not_chown_parents_outside_the_home() -> None:
+    # given a file outside the user's home in a directory that may not exist
+    provisioner = Provisioner(Container("my-project"))
+    user = _FILES_USER()
+    managed = [ManagedFile(path=Path("/etc/ask/drop.conf"), content="x\n")]
+
+    # when provisioning that file
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State") as state_cls,
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_files(managed, user)
+
+    # then only the file is put; no directory operation chowns /etc or /etc/ask
+    assert add_op.call_args_list == [
+        call(state_cls.return_value, files.put, src=ANY, dest="/etc/ask/drop.conf")
+    ]
+
+
+def test_provision_files_keeps_an_explicit_owner_for_a_home_file() -> None:
+    # given a file under the user's home with an explicit owner
+    provisioner = Provisioner(Container("my-project"))
+    user = ResolvedUser(
+        name="raniz",
+        uid=1000,
+        shell="zsh",
+        group_name="raniz",
+        gid=1000,
+        extra_groups=[],
+    )
+    managed = [
+        ManagedFile(
+            path=Path("/home/raniz/.ssh/authorized_keys"),
+            content="key\n",
+            user="root",
+        )
+    ]
+
+    # when provisioning that file
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State"),
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_files(managed, user)
+
+    # then the explicit owner wins over the home default, and the group still
+    # defaults to the user's group
+    assert add_op.call_args.kwargs["user"] == "root"
+    assert add_op.call_args.kwargs["group"] == "raniz"
+
+
+def _FILES_USER() -> ResolvedUser:
+    return ResolvedUser(
+        name="raniz",
+        uid=1000,
+        shell="zsh",
+        group_name="raniz",
+        gid=1000,
+        extra_groups=[],
+    )
+
+
+def test_provision_files_passes_the_mode_as_an_octal_string() -> None:
+    # given a provisioner, a resolved user, and a file with mode 0o400
+    provisioner = Provisioner(Container("my-project"))
+    managed = [
+        ManagedFile(
+            path=Path("/home/raniz/.ssh/authorized_keys"), content="key\n", mode=0o400
+        )
+    ]
+
+    # when provisioning that file
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State"),
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.provision_files(managed, _FILES_USER())
+
+    # then the mode is passed as "0o400", not the decimal-looking int 256:
+    # pyinfra reads an int mode as its octal digits, so 256 would chmod 256
+    assert add_op.call_args.kwargs["mode"] == "0o400"
+
+
+def test_provision_files_does_nothing_without_files() -> None:
+    # given a provisioner and no files
+    provisioner = Provisioner(Container("my-project"))
+
+    # when provisioning no files
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State"),
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops") as run_ops,
+    ):
+        provisioner.provision_files([], _FILES_USER())
+
+    # then no operation is added and no session runs
+    add_op.assert_not_called()
+    run_ops.assert_not_called()
+
+
+def test_provision_files_reports_pyinfra_failures() -> None:
+    # given a provisioner whose pyinfra run fails while putting a file
+    provisioner = Provisioner(Container("my-project"))
+    managed = [ManagedFile(path=Path("/etc/motd"), content="hello\n")]
+
+    # when provisioning the file
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State"),
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op"),
+        patch("ask.provision.run_ops", side_effect=PyinfraError("boom")),
+        pytest.raises(
+            ProvisioningError, match="Provisioning container 'my-project' failed"
+        ),
+    ):
+        provisioner.provision_files(managed, _FILES_USER())
+
+
+def test_remove_files_deletes_each_stale_file() -> None:
+    # given a provisioner and files that a previous converge wrote but the
+    # configuration no longer lists
+    provisioner = Provisioner(Container("my-project"))
+
+    # when removing those files
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State") as state_cls,
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops"),
+    ):
+        provisioner.remove_files([Path("/etc/old-motd"), Path("/home/raniz/.old")])
+
+    # then each is marked not present
+    assert add_op.call_args_list == [
+        call(state_cls.return_value, files.file, path="/etc/old-motd", present=False),
+        call(
+            state_cls.return_value, files.file, path="/home/raniz/.old", present=False
+        ),
+    ]
+
+
+def test_remove_files_does_nothing_without_files() -> None:
+    # given a provisioner and no stale files
+    provisioner = Provisioner(Container("my-project"))
+
+    # when removing no files
+    with (
+        patch("ask.provision.Inventory"),
+        patch("ask.provision.State"),
+        patch("ask.provision.connect_all"),
+        patch("ask.provision.add_op") as add_op,
+        patch("ask.provision.run_ops") as run_ops,
+    ):
+        provisioner.remove_files([])
+
+    # then no operation is added and no session runs
+    add_op.assert_not_called()
+    run_ops.assert_not_called()
 
 
 def test_provision_packages_logs_the_packages_being_installed(

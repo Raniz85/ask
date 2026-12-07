@@ -166,6 +166,15 @@ INIT_TEMPLATE = """\
 # taskfiles = [
 #   "my-custom-pyinfra-task.py",
 # ]
+
+# Files to write in the container; entries override flavour-layer entries
+# for the same path.
+# [[files]]
+# path = "/etc/motd"
+# content = "Managed by ask\\n"
+# mode = 0o644
+# user = "raniz"
+# group = "raniz"
 """
 
 
@@ -310,6 +319,8 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
     _print_pairs(console, resolved.scripts, "  ")
     console.print("\ntaskfiles:")
     console.print(f"  {_items([str(taskfile) for taskfile in resolved.taskfiles])}")
+    console.print("\nfiles:")
+    console.print(f"  {_items([str(file.path) for file in resolved.files])}")
 
     console.print("\nagents:")
     entries = resolved.merged_agents()
@@ -584,6 +595,16 @@ def _converge_container(
         mise_provisioner.install(project_dir, user)
         path_entries += manager.path_entries(user)
     container.set_path_prefix(path_entries)
+
+    provisioner.provision_files(resolved.files, user)
+
+    # remove files a previous converge wrote that the configuration no
+    # longer lists, then record the desired ones
+    tracked_files = [str(file.path) for file in resolved.files]
+    stale_files = incus.stale_packages(container.get_managed_files(), tracked_files)
+    if stale_files:
+        provisioner.remove_files([Path(path) for path in stale_files])
+    container.set_managed_files(tracked_files)
 
     # custom taskfiles are the escape hatch and run last, after all of Ask's
     # own provisioning, but before the converged state is recorded

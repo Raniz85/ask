@@ -238,6 +238,41 @@ def _parse_services(value: object) -> object:
 
 
 @dataclass
+class ManagedFile:
+    __pydantic_config__ = FORBID_UNKNOWN_KEYS
+    path: Annotated[
+        HomePath,
+        Field(
+            description="Container path of the file to write; `~` expands to the home directory."
+        ),
+    ]
+    content: Annotated[
+        StrictStr,
+        Field(description="Content to write to the file."),
+    ]
+    mode: Annotated[
+        StrictInt | None,
+        Field(
+            ge=0,
+            le=0o777,
+            description="Octal permission bits for the file, e.g. `0o600`. Defaults to the file's existing mode or the umask.",
+        ),
+    ] = None
+    user: Annotated[
+        StrictStr | None,
+        Field(
+            description="User owning the file. Defaults to the container user for files under the user's home, otherwise to the file's existing owner or root."
+        ),
+    ] = None
+    group: Annotated[
+        StrictStr | None,
+        Field(
+            description="Group owning the file. Defaults to the container user's group for files under the user's home, otherwise to the file's existing group or root."
+        ),
+    ] = None
+
+
+@dataclass
 class Layer:
     __pydantic_config__ = FORBID_UNKNOWN_KEYS
     bind_mounts: Annotated[
@@ -279,6 +314,12 @@ class Layer:
         list[HomePath],
         Field(
             description="Extra pyinfra taskfiles to run last during converge; paths are relative to the file declaring them."
+        ),
+    ] = field(default_factory=list)
+    files: Annotated[
+        list[ManagedFile],
+        Field(
+            description="Files to write in the container; later layers and the manifest override entries for the same path."
         ),
     ] = field(default_factory=list)
     order: Annotated[

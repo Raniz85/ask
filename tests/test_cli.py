@@ -31,7 +31,7 @@ from ask.cli import (
     run,
     stop,
 )
-from ask.config import ConfigError, Flavor, FlavorError, Services, User
+from ask.config import ConfigError, Flavor, FlavorError, ManagedFile, Services, User
 from ask.convergence import effective_configuration, fingerprint
 from ask.errors import AskError
 from ask.ide import IdeError, resolve
@@ -4928,6 +4928,126 @@ def test_dump_lists_the_resolved_taskfiles(
 
     # then the dump lists both taskfiles, layer-level first
     assert f"taskfiles:\n  {layer_task}, {project_task}" in out
+
+
+def test_converge_provisions_files_before_the_converged_state_is_recorded(
+    tmp_path: Path,
+) -> None:
+    # given a project whose ask.toml declares a file, and a layer declaring
+    # another one
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[[files]]\npath = "/etc/project-motd"\ncontent = "project\\n"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR + "[layers.base]\n"
+        '[[layers.base.files]]\npath = "/etc/layer-motd"\ncontent = "layer\\n"\nmode = 0o644\n'
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    call_order: list[str] = []
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+        container.set_converged_state.side_effect = lambda *a, **k: call_order.append(
+            "set_converged_state"
+        )
+        provisioner = provisioner_cls.return_value
+        provisioner.provision_files.side_effect = lambda *a, **k: call_order.append(
+            "provision_files"
+        )
+        provisioner.provision_taskfiles.side_effect = lambda *a, **k: call_order.append(
+            "provision_taskfiles"
+        )
+
+        converge()
+
+    # then the resolved files (layer first, then the project's) are
+    # provisioned before the converged state is recorded
+    provisioner.provision_files.assert_called_once_with(
+        [
+            ManagedFile(path=Path("/etc/layer-motd"), content="layer\n", mode=0o644),
+            ManagedFile(path=Path("/etc/project-motd"), content="project\n"),
+        ],
+        ResolvedUser(
+            name="raniz",
+            uid=1000,
+            shell="bash",
+            group_name="raniz",
+            gid=1000,
+            extra_groups=[],
+        ),
+    )
+    assert call_order[-3:] == [
+        "provision_files",
+        "provision_taskfiles",
+        "set_converged_state",
+    ]
+
+
+def test_converge_removes_files_no_longer_configured_and_tracks_the_rest(
+    tmp_path: Path,
+) -> None:
+    # given a project whose ask.toml declares one file, and a container that
+    # still tracks a file from a previous converge
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[[files]]\npath = "/etc/project-motd"\ncontent = "project\\n"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR + "[layers.base]\n" + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+        container.get_managed_files.return_value = [
+            "/etc/old-motd",
+            "/etc/project-motd",
+        ]
+        provisioner = provisioner_cls.return_value
+
+        converge()
+
+    # then the stale file is removed, and the tracked files are recorded as
+    # the currently configured ones
+    provisioner.remove_files.assert_called_once_with([Path("/etc/old-motd")])
+    container.set_managed_files.assert_called_once_with(["/etc/project-motd"])
+
+
+def test_dump_lists_the_resolved_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "500")
+    # given a project manifest and a layer each declaring a file
+    out = _dump_in_project(
+        tmp_path,
+        capsys,
+        manifest='[[files]]\npath = "/etc/project-motd"\ncontent = "project\\n"\n',
+        layer='[[layers.base.files]]\npath = "/etc/layer-motd"\ncontent = "layer\\n"\n',
+    )
+
+    # then the dump lists both files, layer-level first
+    assert "files:\n  /etc/layer-motd, /etc/project-motd" in out
 
 
 def test_ide_runs_the_default_ide_in_the_project(tmp_path: Path) -> None:

@@ -21,7 +21,7 @@ from pyinfra.operations import apt, files, pacman, server, systemd
 
 from ask import env, idle, incus
 from ask.agent import AptRepository
-from ask.config import Services
+from ask.config import ManagedFile, Services
 from ask.errors import AskError
 from ask.ide import Ide, JetbrainsIde, Vscode, Zed
 from ask.tool_manager import config_digest
@@ -552,6 +552,69 @@ class Provisioner:
         with self.session() as state:
             for taskfile in taskfiles:
                 _exec_taskfile(state, taskfile)
+
+    def provision_files(
+        self, managed_files: list[ManagedFile], user: ResolvedUser
+    ) -> None:
+        if not managed_files:
+            return
+        logger.debug(
+            "writing files on container %r: %s",
+            self.container.name,
+            ", ".join(str(file.path) for file in managed_files),
+        )
+        with self.session() as state:
+            home = Path(f"/home/{user.name}")
+            # parents of home files up to the home itself are created owned
+            # by the user, so files.put (running as root) can write into them
+            ancestors: set[Path] = set()
+            for file in managed_files:
+                ancestors.update(_ancestors_under_home(file.path, home))
+            for ancestor in sorted(ancestors):
+                add_op(
+                    state,
+                    files.directory,
+                    path=str(ancestor),
+                    user=user.name,
+                    group=user.group_name,
+                )
+            for file in managed_files:
+                kwargs: dict[str, Any] = {}
+                if file.mode is not None:
+                    # pyinfra reads an int mode as its octal digits, so pass
+                    # the "0o..." string form: 0o400 must not chmod 256
+                    kwargs["mode"] = f"0o{file.mode:03o}"
+                if home in file.path.parents:
+                    # files under the user's home belong to that user and its
+                    # group unless the entry says otherwise
+                    kwargs["user"] = file.user if file.user is not None else user.name
+                    kwargs["group"] = (
+                        file.group if file.group is not None else user.group_name
+                    )
+                else:
+                    if file.user is not None:
+                        kwargs["user"] = file.user
+                    if file.group is not None:
+                        kwargs["group"] = file.group
+                add_op(
+                    state,
+                    files.put,
+                    src=io.StringIO(file.content),
+                    dest=str(file.path),
+                    **kwargs,
+                )
+
+    def remove_files(self, paths: list[Path]) -> None:
+        if not paths:
+            return
+        logger.debug(
+            "removing files from container %r: %s",
+            self.container.name,
+            ", ".join(str(path) for path in paths),
+        )
+        with self.session() as state:
+            for path in paths:
+                add_op(state, files.file, path=str(path), present=False)
 
 
 _OMP_RELEASE_BASE = "https://github.com/can1357/oh-my-pi/releases/latest/download"

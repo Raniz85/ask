@@ -12,6 +12,12 @@ packages = [
 scripts.test = "uv run pytest"
 scripts.lint = "uv run ruff check"
 
+# Files to write in the container, overriding flavour layers for the same path
+# [[files]]
+# path = "/etc/motd"
+# content = "Managed by ask\n"
+# mode = 0o644
+
 # Custom pyinfra taskfiles to run last during `ask converge`. Paths are
 # relative to this file; absolute paths work too.
 # taskfiles = [

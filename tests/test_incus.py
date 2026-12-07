@@ -526,6 +526,76 @@ def test_set_managed_extensions_stores_an_empty_value_for_no_extensions() -> Non
     )
 
 
+def test_get_managed_files_returns_empty_list_when_unset() -> None:
+    # given a container with no previously tracked files
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="\n"
+        )
+
+        # when reading the previously managed files
+        files = container.get_managed_files()
+
+    # then there are none
+    assert files == []
+
+
+def test_get_managed_files_returns_the_tracked_files() -> None:
+    # given a container with previously tracked files
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="/etc/motd,/home/raniz/.profile\n"
+        )
+
+        # when reading the previously managed files
+        files = container.get_managed_files()
+
+    # then the tracked paths are returned
+    assert files == ["/etc/motd", "/home/raniz/.profile"]
+    run.assert_called_once_with(
+        ["incus", "config", "get", "my-project", "user.ask.files"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_set_managed_files_stores_the_given_files() -> None:
+    # given a list of file paths to track
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        # when storing them as managed
+        container.set_managed_files(["/etc/motd", "/home/raniz/.profile"])
+
+    # then they are stored, comma-separated, under the custom config key
+    run.assert_called_once_with(
+        [
+            "incus",
+            "config",
+            "set",
+            "my-project",
+            "user.ask.files=/etc/motd,/home/raniz/.profile",
+        ],
+        check=True,
+    )
+
+
+def test_set_managed_files_stores_an_empty_value_for_no_files() -> None:
+    # given no files to track
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        # when storing them as managed
+        container.set_managed_files([])
+
+    # then the custom config key is cleared
+    run.assert_called_once_with(
+        ["incus", "config", "set", "my-project", "user.ask.files="],
+        check=True,
+    )
+
+
 def test_add_gui_device_adds_a_shifted_disk_device_with_the_gui_prefix() -> None:
     # given a container and a gui mount
     container = Container("my-project")

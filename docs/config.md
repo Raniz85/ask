@@ -21,6 +21,7 @@ It is defined in a file called _ask.toml_ and is usually checked in and shared b
 | `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                                                                                            |
 | `env`           | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                                                                                               |
 | `taskfiles`     | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to this file.                                                                                                                                                                            |
+| `files`         | list                       | no       | Files to write in the container; entries override flavour layers for the same path.                                                                                                                                                                              |
 
 Known tool managers: `mise`.
 
@@ -88,10 +89,31 @@ The manifest is applied as the topmost layer.
 | `ides`        | list                       | no       | IDEs to install and expose in the layer.                                                                                                                                                                                                        |
 | `env`         | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                                                                              |
 | `taskfiles`   | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to the file declaring them.                                                                                                                                             |
+| `files`       | list                       | no       | Files to write in the container; later layers and the manifest override entries for the same path.                                                                                                                                              |
 | `order`       | integer                    | no       | Layers with lower order are applied first; equal orders are applied in unspecified order. Defaults to `0`.                                                                                                                                      |
 | `when`        | table                      | no       | Condition for the layer to apply; `null` means always. Defaults to `null`.                                                                                                                                                                      |
 
 Known IDEs: `clion`, `code`, `datagrip`, `goland`, `idea`, `phpstorm`, `pycharm`, `rider`, `rubymine`, `rustrover`, `webstorm`, `zed`. In a flavour, `ides` are configured per layer; the manifest has no `ides` key.
+
+<!-- /ask:gen -->
+
+### Files
+
+Files are written in the container during converge, in flavour layers as `[[layers.<layer>.files]]` and in the manifest as `[[files]]`.
+Layers apply bottom-up and the manifest is the topmost layer: a file entry overrides any lower-layer entry with the same `path`.
+A file that a previous converge wrote but the configuration no longer lists is deleted on the next converge.
+
+<!-- ask:gen:files -->
+
+_Files to write in the container (`[[files]]` in ask.toml, `[[layers.<layer>.files]]` in a flavour):_
+
+| Key       | Type    | Required | Description                                                                                                                                                        |
+| --------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `path`    | string  | yes      | Container path of the file to write; `~` expands to the home directory.                                                                                            |
+| `content` | string  | yes      | Content to write to the file.                                                                                                                                      |
+| `mode`    | integer | no       | Octal permission bits for the file, e.g. `0o600`. Defaults to the file's existing mode or the umask. Defaults to `null`.                                           |
+| `user`    | string  | no       | User owning the file. Defaults to the container user for files under the user's home, otherwise to the file's existing owner or root. Defaults to `null`.          |
+| `group`   | string  | no       | Group owning the file. Defaults to the container user's group for files under the user's home, otherwise to the file's existing group or root. Defaults to `null`. |
 
 <!-- /ask:gen -->
 

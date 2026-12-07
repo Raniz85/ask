@@ -15,6 +15,7 @@ from ask.config import (
     Group,
     Layer,
     LayerWhen,
+    ManagedFile,
     User,
     default_dir,
     load,
@@ -549,6 +550,113 @@ def test_load_rejects_conditions_on_the_base_layer(tmp_path: Path) -> None:
     assert error.value.problems == [
         ("layers: the base layer is always applied and cannot have when conditions")
     ]
+
+
+def test_load_reads_layer_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # given a layer declaring files with content, mode, owner and group
+    monkeypatch.setenv("HOME", str(tmp_path))
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        """[layers.base]
+[[layers.base.files]]
+path = "~/.ssh/authorized_keys"
+content = "ssh-ed25519 AAAA user@host\\n"
+mode = 0o400
+user = "raniz"
+group = "raniz"
+[[layers.base.files]]
+path = "/etc/motd"
+content = "hello\\n"
+""",
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the files are read with the home directory expanded
+    assert config.flavors["arch"].layers["base"].files == [
+        ManagedFile(
+            path=tmp_path / ".ssh/authorized_keys",
+            content="ssh-ed25519 AAAA user@host\n",
+            mode=0o400,
+            user="raniz",
+            group="raniz",
+        ),
+        ManagedFile(path=Path("/etc/motd"), content="hello\n"),
+    ]
+
+
+def test_load_defaults_a_layers_file_entries(tmp_path: Path) -> None:
+    # given a layer declaring a file with only a path and content
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[[layers.base.files]]\npath = "/etc/motd"\ncontent = "hello\\n"\n',
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then mode, user and group default to none
+    assert config.flavors["arch"].layers["base"].files == [
+        ManagedFile(path=Path("/etc/motd"), content="hello\n")
+    ]
+
+
+def test_load_rejects_a_file_without_a_path(tmp_path: Path) -> None:
+    # given a layer declaring a file without a path
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[[layers.base.files]]\ncontent = "hello\\n"\n'
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the missing path is reported at the file's location
+    assert error.value.problems == ["layers.base.files.0.path: Field required"]
+
+
+def test_load_rejects_a_file_without_content(tmp_path: Path) -> None:
+    # given a layer declaring a file without content
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[[layers.base.files]]\npath = "/etc/motd"\n'
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the missing content is reported at the file's location
+    assert error.value.problems == ["layers.base.files.0.content: Field required"]
+
+
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        ('"640"', "layers.base.files.0.mode: Input should be a valid integer"),
+        ('"rw-r--r--"', "layers.base.files.0.mode: Input should be a valid integer"),
+        ("true", "layers.base.files.0.mode: Input should be a valid integer"),
+        ("999", "layers.base.files.0.mode: Input should be less than or equal to 511"),
+        ("-1", "layers.base.files.0.mode: Input should be greater than or equal to 0"),
+    ],
+)
+def test_load_rejects_a_file_mode_that_is_not_an_octal_integer(
+    tmp_path: Path, value: str, problem: str
+) -> None:
+    # given a layer declaring a file with a mode that is not an octal integer
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        f'[[layers.base.files]]\npath = "/etc/motd"\ncontent = "x"\nmode = {value}\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the mode is rejected at the file's location
+    assert error.value.problems == [problem]
 
 
 def test_load_rejects_tool_managers_in_a_layer(tmp_path: Path) -> None:
