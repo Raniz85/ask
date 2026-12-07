@@ -28,7 +28,7 @@ classifiers = [
 
 requires-python = ">=3.13"
 dependencies = [
-  "cyclopts>=5.5.3",
+  "cyclopts>=5.7.2",
   "pydantic>=2.14.4",
   "pyinfra>=3.11.2",
   "pyinfrincus>=0.8.1",
