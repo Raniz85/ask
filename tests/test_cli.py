@@ -5223,7 +5223,6 @@ def test_converge_applies_resolved_ide_mounts(
     for state_path in (
         ".config/JetBrains",
         ".local/share/JetBrains",
-        ".cache/JetBrains",
     ):
         (home / state_path).mkdir(parents=True)
     monkeypatch.setattr(Path, "home", lambda: home)
@@ -5258,7 +5257,6 @@ def test_converge_applies_resolved_ide_mounts(
         for state_path in (
             ".config/JetBrains",
             ".local/share/JetBrains",
-            ".cache/JetBrains",
         )
     ]
 

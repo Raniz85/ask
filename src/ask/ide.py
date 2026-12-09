@@ -18,7 +18,10 @@ class IdeError(AskError):
 _JETBRAINS_STATE_PATHS = [
     ".config/JetBrains",
     ".local/share/JetBrains",
-    ".cache/JetBrains",
+    # .cache/JetBrains is deliberately not shared: it holds the runtime
+    # state (.port socket, .pid, logs), and sharing it makes a new IDE in
+    # one container signal an already running IDE in another instead of
+    # starting its own instance
 ]
 
 

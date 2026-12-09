@@ -26,7 +26,7 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
 
     # then its arch packages include the AUR package (which bundles the JBR,
     # so no pycharm-jre) and xwayland-satellite, and its state paths cover
-    # the JetBrains config directories
+    # the JetBrains config and data directories but not the cache directory
     assert pycharm.packages_for("arch") == [
         "aur:pycharm",
         "java-runtime",
@@ -68,7 +68,6 @@ def test_pycharm_has_its_packages_and_state_paths() -> None:
     assert pycharm.config_paths == [
         ".config/JetBrains",
         ".local/share/JetBrains",
-        ".cache/JetBrains",
     ]
 
 
@@ -227,11 +226,12 @@ def test_mounts_for_omits_a_state_path_that_does_not_exist_on_the_host(
     tmp_path: Path,
 ) -> None:
     # given the pycharm ide, a host home directory where every state path
-    # exists except the cache directory
+    # exists except the last one
     pycharm = Pycharm()
     user = _user()
+    missing = pycharm.config_paths[-1]
     for state_path in pycharm.config_paths:
-        if state_path == ".cache/JetBrains":
+        if state_path == missing:
             continue
         path = tmp_path / state_path
         path.mkdir(parents=True, exist_ok=True)
@@ -241,13 +241,11 @@ def test_mounts_for_omits_a_state_path_that_does_not_exist_on_the_host(
         mp.setattr(Path, "home", lambda: tmp_path)
         mounts = pycharm.mounts_for(user)
 
-    # then the missing cache directory is omitted
-    assert [mount.host_path.name for mount in mounts] == [
-        ".config",
-        ".local",
-    ] or [mount.host_path for mount in mounts] == [
-        tmp_path / ".config/JetBrains",
-        tmp_path / ".local/share/JetBrains",
+    # then the missing directory is omitted
+    assert [mount.host_path for mount in mounts] == [
+        tmp_path / state_path
+        for state_path in pycharm.config_paths
+        if state_path != missing
     ]
 
 
