@@ -211,11 +211,14 @@ class OhMyPi(Agent):
         ]
     )
     skills_paths: list[str] = field(default_factory=lambda: [".omp/agent/skills"])
+    # model role choices live in config.yml; the model registry is a WAL-mode
+    # SQLite db, so its -wal/-shm sidecars must be mounted alongside
     config_paths: list[str] = field(
         default_factory=lambda: [
-            ".omp/agent/settings.json",
-            ".omp/agent/mcp.json",
-            ".omp/agent/models.yml",
+            ".omp/agent/config.yml",
+            ".omp/agent/models.db",
+            ".omp/agent/models.db-wal",
+            ".omp/agent/models.db-shm",
         ]
     )
     aliases: tuple[str, ...] = ("omp",)

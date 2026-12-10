@@ -131,9 +131,10 @@ def test_oh_my_pi_has_its_packages_and_state_paths() -> None:
     ]
     assert omp.skills_paths == [".omp/agent/skills"]
     assert omp.config_paths == [
-        ".omp/agent/settings.json",
-        ".omp/agent/mcp.json",
-        ".omp/agent/models.yml",
+        ".omp/agent/config.yml",
+        ".omp/agent/models.db",
+        ".omp/agent/models.db-wal",
+        ".omp/agent/models.db-shm",
     ]
 
 
