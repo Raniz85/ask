@@ -124,7 +124,11 @@ def test_oh_my_pi_has_its_packages_and_state_paths() -> None:
     assert omp.packages == {"arch": ["aur:oh-my-pi-bin"], "debian": ["curl"]}
     assert omp.agent_instructions_key == "agents_md"
     assert omp.agent_instructions_path == ".omp/agent/AGENTS.md"
-    assert omp.auth_paths == [".omp/agent/auth.json"]
+    assert omp.auth_paths == [
+        ".omp/agent/agent.db",
+        ".omp/agent/agent.db-wal",
+        ".omp/agent/agent.db-shm",
+    ]
     assert omp.skills_paths == [".omp/agent/skills"]
     assert omp.config_paths == [
         ".omp/agent/settings.json",

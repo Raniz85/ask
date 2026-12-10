@@ -201,7 +201,15 @@ class OhMyPi(Agent):
     )
     agent_instructions_key: str = "agents_md"
     agent_instructions_path: str = ".omp/agent/AGENTS.md"
-    auth_paths: list[str] = field(default_factory=lambda: [".omp/agent/auth.json"])
+    # omp stores credentials in its WAL-mode SQLite database; the -wal and -shm
+    # sidecars must be mounted too or recent logins are invisible inside
+    auth_paths: list[str] = field(
+        default_factory=lambda: [
+            ".omp/agent/agent.db",
+            ".omp/agent/agent.db-wal",
+            ".omp/agent/agent.db-shm",
+        ]
+    )
     skills_paths: list[str] = field(default_factory=lambda: [".omp/agent/skills"])
     config_paths: list[str] = field(
         default_factory=lambda: [
