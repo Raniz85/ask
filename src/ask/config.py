@@ -1,3 +1,4 @@
+import glob
 import os
 import pwd
 import re
@@ -15,6 +16,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
     ValidationError,
+    model_validator,
 )
 from pydantic_core import ErrorDetails, PydanticCustomError
 
@@ -162,6 +164,12 @@ def resolve_taskfile_paths(source: Path, taskfiles: list[Path]) -> list[Path]:
     ]
 
 
+def _expand_home_glob(pattern: object) -> object:
+    if isinstance(pattern, str) and (pattern == "~" or pattern.startswith("~/")):
+        return glob.escape(str(Path.home())) + pattern.removeprefix("~")
+    return pattern
+
+
 @dataclass
 class LayerWhen:
     __pydantic_config__ = FORBID_UNKNOWN_KEYS
@@ -170,7 +178,22 @@ class LayerWhen:
         Field(
             description="The layer applies when at least one of these files exists in the project directory."
         ),
-    ]
+    ] = field(default_factory=list)
+    path: Annotated[
+        list[Annotated[StrictStr, BeforeValidator(_expand_home_glob)]],
+        Field(
+            description="The layer applies when the project's absolute path matches one of these glob patterns; `~` expands to the home directory."
+        ),
+    ] = field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_conditions(self) -> "LayerWhen":
+        if not self.files and not self.path:
+            raise PydanticCustomError(
+                "empty_when",
+                "a when condition needs at least one of files or path",
+            )
+        return self
 
 
 BASE_LAYER = "base"

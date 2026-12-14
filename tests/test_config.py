@@ -1,3 +1,4 @@
+import glob
 import re
 import tomllib
 from pathlib import Path
@@ -609,6 +610,72 @@ def test_load_reads_layer_order_and_conditions(tmp_path: Path) -> None:
     assert config.flavors["arch"].layers == {
         "python": Layer(order=10, when=LayerWhen(files=["pyproject.toml", "uv.lock"]))
     }
+
+
+def test_load_reads_layer_path_conditions(tmp_path: Path) -> None:
+    # given a layer with a path condition
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[layers.python]\nwhen.path = ["/home/*/src/*"]\n'
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the path glob is read
+    assert config.flavors["arch"].layers == {
+        "python": Layer(when=LayerWhen(path=["/home/*/src/*"]))
+    }
+
+
+def test_load_reads_layer_conditions_with_files_and_path(tmp_path: Path) -> None:
+    # given a layer with both file and path conditions
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.python]\nwhen = { files = ["pyproject.toml"], path = ["/srv/*"] }\n',
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then both are read
+    assert config.flavors["arch"].layers == {
+        "python": Layer(when=LayerWhen(files=["pyproject.toml"], path=["/srv/*"]))
+    }
+
+
+def test_load_expands_the_home_directory_in_layer_path_conditions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # given a home directory whose path contains glob metacharacters
+    home = tmp_path / "home.d"
+    monkeypatch.setenv("HOME", str(home))
+
+    # and a layer applying to a home-relative path glob
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[layers.python]\nwhen.path = ["~/src/*"]\n'
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then "~" is replaced by the escaped home directory, leaving the rest a glob
+    assert config.flavors["arch"].layers == {
+        "python": Layer(when=LayerWhen(path=[glob.escape(str(home)) + "/src/*"]))
+    }
+
+
+def test_load_rejects_an_empty_layer_condition(tmp_path: Path) -> None:
+    # given a layer with a when table holding no conditions
+    flavors_dir = _flavor_with_layers(tmp_path, "[layers.python]\nwhen = {}\n")
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the empty condition is reported at the layer's when
+    assert error.value.problems == [
+        "layers.python.when: a when condition needs at least one of files or path"
+    ]
 
 
 def test_load_rejects_conditions_on_the_base_layer(tmp_path: Path) -> None:

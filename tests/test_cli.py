@@ -4909,6 +4909,43 @@ when = { files = ["special.txt", "other.txt"] }
     assert "official: git, htop, bash" in out
 
 
+def test_dump_shows_which_path_matched_each_conditional_layer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # given a base layer and a conditional layer triggered by the project path
+    monkeypatch.setenv("COLUMNS", "500")
+    project_dir = tmp_path / "work" / "my-project"
+    project_dir.mkdir(parents=True)
+    (project_dir / "ask.toml").write_text("")
+    flavors_dir = tmp_path / "flavors"
+    flavors_dir.mkdir()
+    (flavors_dir / "arch.toml").write_text(
+        """distribution = "arch"
+default = true
+[user]
+name = "raniz"
+uid = 1000
+[layers.base]
+packages = ["git"]
+[layers.work]
+packages = ["htop"]
+when = { path = ["**/work/*"] }
+"""
+    )
+
+    # when dumping the resolved configuration
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=flavors_dir),
+    ):
+        dump()
+    out = capsys.readouterr().out
+
+    # then the conditional layer is listed with the path that matched it
+    assert "layers:\n  base (always)\n  work (matched path: **/work/*)" in out
+    assert "official: git, htop, bash" in out
+
+
 def test_converge_runs_custom_taskfiles_last(tmp_path: Path) -> None:
     # given a project whose ask.toml declares a taskfile, and a layer declaring
     # another one

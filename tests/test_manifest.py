@@ -15,7 +15,7 @@ from ask.config import (
 )
 from ask.ide import Ide
 from ask.incus import Mount
-from ask.manifest import Manifest, ResolvedManifest, load
+from ask.manifest import LayerMatch, Manifest, ResolvedManifest, load
 from ask.tool_manager import Mise
 from ask.user import ResolvedUser
 
@@ -439,6 +439,135 @@ def test_layer_names_only_matches_files_directly_in_the_project(
 
     # then the layer is not applied
     assert layer_names == []
+
+
+def test_layer_names_applies_layers_whose_path_matches_the_project(
+    tmp_path: Path,
+) -> None:
+    # given a project under a path matching a layer's path glob
+    project = tmp_path / "work" / "my-project"
+    project.mkdir(parents=True)
+
+    # and a flavour with a base layer and a layer applying to that path glob
+    resolved = _resolved(
+        {
+            "base": Layer(),
+            "work": Layer(when=LayerWhen(path=["**/work/*"])),
+        },
+        project_dir=project,
+    )
+
+    # when resolving the names of the applied layers
+    layer_names = resolved.layer_names
+
+    # then the path-matched layer is applied
+    assert layer_names == ["base", "work"]
+
+
+def test_layer_names_skips_layers_whose_path_does_not_match_the_project(
+    tmp_path: Path,
+) -> None:
+    # given a project outside the layer's path glob
+    project = tmp_path / "play" / "my-project"
+    project.mkdir(parents=True)
+
+    # and a flavour with a base layer and a layer applying to another path glob
+    resolved = _resolved(
+        {
+            "base": Layer(),
+            "work": Layer(when=LayerWhen(path=["**/work/*"])),
+        },
+        project_dir=project,
+    )
+
+    # when resolving the names of the applied layers
+    layer_names = resolved.layer_names
+
+    # then only the base layer is applied
+    assert layer_names == ["base"]
+
+
+def test_layer_names_applies_a_layer_when_either_condition_matches(
+    tmp_path: Path,
+) -> None:
+    # given a project containing a pyproject.toml but not matching the path glob
+    project = tmp_path / "play" / "my-project"
+    project.mkdir(parents=True)
+    (project / "pyproject.toml").write_text("")
+
+    # and a layer with both a file and a path condition
+    resolved = _resolved(
+        {
+            "python": Layer(
+                when=LayerWhen(files=["pyproject.toml"], path=["**/work/*"])
+            ),
+        },
+        project_dir=project,
+    )
+
+    # when resolving the names of the applied layers
+    layer_names = resolved.layer_names
+
+    # then the file condition alone applies the layer
+    assert layer_names == ["python"]
+
+
+def test_layer_names_applies_a_layer_when_only_its_path_matches(
+    tmp_path: Path,
+) -> None:
+    # given a project without a pyproject.toml but matching the path glob
+    project = tmp_path / "work" / "my-project"
+    project.mkdir(parents=True)
+
+    # and a layer with both a file and a path condition
+    resolved = _resolved(
+        {
+            "python": Layer(
+                when=LayerWhen(files=["pyproject.toml"], path=["**/work/*"])
+            ),
+        },
+        project_dir=project,
+    )
+
+    # when resolving the names of the applied layers
+    layer_names = resolved.layer_names
+
+    # then the path condition alone applies the layer
+    assert layer_names == ["python"]
+
+
+def test_layer_matches_reports_the_matching_files_and_paths(
+    tmp_path: Path,
+) -> None:
+    # given a project with a pyproject.toml whose path matches one of two globs
+    project = tmp_path / "work" / "my-project"
+    project.mkdir(parents=True)
+    (project / "pyproject.toml").write_text("")
+
+    # and a layer with file conditions, matching and non-matching path globs,
+    # and a second always-applied layer
+    resolved = _resolved(
+        {
+            "base": Layer(),
+            "python": Layer(
+                when=LayerWhen(
+                    files=["pyproject.toml", "uv.lock"],
+                    path=["**/other/*", "**/work/*"],
+                )
+            ),
+        },
+        project_dir=project,
+    )
+
+    # when resolving which conditions matched each layer
+    matches = resolved.layer_matches
+
+    # then the always layer has no match and the conditional layer lists the
+    # matching file and path
+    assert matches == {
+        "base": None,
+        "python": LayerMatch(files=["pyproject.toml"], paths=["**/work/*"]),
+    }
 
 
 def test_layer_names_orders_layers_by_order_keeping_declaration_order_for_ties() -> (

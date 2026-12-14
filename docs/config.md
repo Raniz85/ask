@@ -74,8 +74,10 @@ The container user mirrors the calling user when unset.
 ### Layers
 
 Layers stack configuration bottom-up: `base` (if present) always applies,
-other layers apply when their `when` condition matches the project,
-ordered by `order` (ties in unspecified order).
+other layers apply when their `when` condition matches the project — a file in `when.files`
+exists directly in the project directory, or the project's absolute path matches a `when.path`
+glob (`**` crosses directories, `~` expands to the home directory) — ordered by `order` (ties in
+unspecified order).
 The manifest is applied as the topmost layer.
 
 <!-- ask:gen:layer -->

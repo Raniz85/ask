@@ -289,7 +289,13 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
     if not matches:
         console.print("  (none)")
     for name, matched in matches.items():
-        reason = "always" if matched is None else f"matched: {_items(matched)}"
+        if matched is None:
+            reason = "always"
+        else:
+            reasons = (
+                [f"matched: {_items(matched.files)}"] if matched.files else []
+            ) + ([f"matched path: {_items(matched.paths)}"] if matched.paths else [])
+            reason = ", ".join(reasons)
         console.print(f"  {name} ({reason})")
     shell_options = ", ".join(
         f"{key}: {_bool(value)}" for key, value in flavor.shell.options.items()

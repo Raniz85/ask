@@ -110,6 +110,14 @@ def load(path: Path) -> Manifest:
 
 
 @dataclass
+class LayerMatch:
+    """The `when` conditions that made a layer apply; a layer without `when` has no match."""
+
+    files: list[str] = field(default_factory=list)
+    paths: list[str] = field(default_factory=list)
+
+
+@dataclass
 class _MergedAgent:
     name: str
     options: dict[str, bool] = field(default_factory=dict)
@@ -124,24 +132,30 @@ class ResolvedManifest:
     flavor_name: str
     project_dir: Path
 
-    def _matched_files(self, layer: Layer) -> list[str] | None:
+    def _match(self, layer: Layer) -> LayerMatch | None:
         if layer.when is None:
             return None
-        return [
-            file_name
-            for file_name in layer.when.files
-            if (self.project_dir / file_name).exists()
-        ]
+        return LayerMatch(
+            files=[
+                file_name
+                for file_name in layer.when.files
+                if (self.project_dir / file_name).exists()
+            ],
+            paths=[
+                pattern
+                for pattern in layer.when.path
+                if self.project_dir.full_match(pattern)
+            ],
+        )
 
     def _applies(self, layer: Layer) -> bool:
-        matched = self._matched_files(layer)
-        return matched is None or bool(matched)
+        match = self._match(layer)
+        return match is None or bool(match.files or match.paths)
 
     @property
-    def layer_matches(self) -> dict[str, list[str] | None]:
+    def layer_matches(self) -> dict[str, LayerMatch | None]:
         return {
-            name: self._matched_files(self.flavor.layers[name])
-            for name in self.layer_names
+            name: self._match(self.flavor.layers[name]) for name in self.layer_names
         }
 
     @property

@@ -216,6 +216,31 @@ def test_effective_configuration_changes_when_a_layer_starts_to_apply(
     assert before != after
 
 
+def test_effective_configuration_changes_when_a_layer_path_starts_to_match(
+    tmp_path: Path,
+) -> None:
+    # given a flavour with a layer applying to projects under a path glob
+    flavor = Flavor(
+        distribution="arch",
+        layers={"work": Layer(when=LayerWhen(path=["**/work/*"]))},
+    )
+    project = tmp_path / "play" / "my-project"
+    project.mkdir(parents=True)
+    resolved = ResolvedManifest(Manifest(), flavor, "test", project)
+    before = effective_configuration(resolved)
+
+    # and the project moving under the matching path
+    resolved = ResolvedManifest(
+        Manifest(), flavor, "test", tmp_path / "work" / "my-project"
+    )
+
+    # when building the effective configuration again
+    after = effective_configuration(resolved)
+
+    # then it is different
+    assert before != after
+
+
 def test_effective_configuration_contains_the_projects_mise_config(
     tmp_path: Path,
 ) -> None:
