@@ -58,9 +58,16 @@ bind_mounts = [
   { source = "~/.ssh/id_rsa_ask.pub", target = "~/.ssh/id_rsa.pub", readonly = true, required = false },
 ]
 
+[[layers.base.volumes]]
+# Name of the volume, global volumes using the same name will mount the same volume in different asks
+name = "dot-local"
+target = "~/.local"
+global = true # defaults to false
+
 # systemd Services to enable
-services."sshd.service" = "enabled"
-services."man-db.timer" = "enabled"
+[layers.base.services]
+"sshd.service" = "enabled"
+"man-db.timer" = "enabled"
 
 # Agent definitions, `ask agent` will launch the first agent in the list.
 # To launch another agent call `ask agent <name>`

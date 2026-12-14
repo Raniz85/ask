@@ -57,6 +57,13 @@ bind_mounts = [
   { source = "~/.ssh/id_rsa_ask.pub", target = "~/.ssh/id_rsa.pub", readonly = true, required = false },
 ]
 
+# Volumes can be used to persist data that shouldn't reside on the host even if the ask is destroyed and recreated
+[[layers.base.volumes]]
+# Name of the volume, global volumes using the same name will mount the same volume in different asks
+name = "dot-local"
+target = "~/.local"
+global = true # defaults to false
+
 # systemd Services to enable
 [layers.base.services]
 "sshd.service" = "enabled"
