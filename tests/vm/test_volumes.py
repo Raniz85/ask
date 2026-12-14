@@ -167,6 +167,29 @@ def test_local_volumes_are_not_shared_between_asks(vm: Vm) -> None:
     ) == (1, True, True)
 
 
+def test_create_seeds_a_volume_with_initial_copy(vm: Vm) -> None:
+    # given a seed directory on the VM host and a project whose volume copies it
+    seed_dir = HOME / "seed"
+    vm.run(["mkdir", "-p", str(seed_dir)]).check_returncode()
+    vm.write_file(seed_dir / "motd", "seeded by initial_copy\n")
+    vm.run(["mkdir", str(PROJECT_DIR)]).check_returncode()
+    vm.write_file(
+        PROJECT_DIR / "ask.toml",
+        f'[[volumes]]\nname = "seeded"\ntarget = "/data"\ninitial_copy = "{seed_dir}"\n',
+    )
+
+    # when creating the ask
+    result = vm.ask("create", cwd=PROJECT_DIR)
+
+    # then the seed file is present in the volume mount inside the container
+    content = vm.ask("exec", "cat", "/data/motd", cwd=PROJECT_DIR)
+    assert (result.returncode, content.returncode, content.stdout) == (
+        0,
+        0,
+        "seeded by initial_copy\n",
+    )
+
+
 def test_converge_detaches_a_volume_removed_from_the_manifest(vm: Vm) -> None:
     # given an ask created with a local and a global volume
     vm.run(["mkdir", str(PROJECT_DIR)]).check_returncode()

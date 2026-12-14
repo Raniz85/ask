@@ -119,10 +119,12 @@ def load(path: Path) -> Manifest:
 
 @dataclass(frozen=True)
 class VolumeMount:
-    """A resolved storage volume: its Incus volume name and the container path it mounts at."""
+    """A resolved storage volume: its Incus volume name, the container path
+    it mounts at, and whether to seed initial content on first creation."""
 
     volume: str
     target: Path
+    initial_copy: bool
 
 
 def volume_name_for(ask_name: str, volume: Volume) -> str:
@@ -229,6 +231,7 @@ class ResolvedManifest:
             return VolumeMount(
                 volume=volume_name_for(ask_name, volume),
                 target=target,
+                initial_copy=volume.initial_copy,
             )
 
         return [resolve(volume) for volume in self.volumes]

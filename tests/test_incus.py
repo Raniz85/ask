@@ -1917,7 +1917,9 @@ def test_converge_volumes_creates_and_attaches_a_missing_volume() -> None:
         run.return_value = _list_devices_result("root", "eth0")
 
         # when converging the volume mount
-        container.converge_volumes("default", [("__my-project__data", Path("/data"))])
+        container.converge_volumes(
+            "default", [("__my-project__data", Path("/data"), False)]
+        )
 
     # then the custom volume is created in the pool, then attached at the
     # target under a device name derived from the volume and target
@@ -1941,6 +1943,75 @@ def test_converge_volumes_creates_and_attaches_a_missing_volume() -> None:
     )
 
 
+def test_converge_volumes_passes_initial_copy_to_volume_creation() -> None:
+    # given a container with no volume devices, and a desired volume with
+    # initial_copy enabled
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root")
+
+        # when converging the volume mount
+        container.converge_volumes("default", [("seeded", Path("/data"), True)])
+
+    # then the create command carries initial.copy=true
+    run.assert_any_call(
+        [
+            "incus",
+            "storage",
+            "volume",
+            "create",
+            "default",
+            "seeded",
+            "initial.copy=true",
+        ],
+        check=True,
+    )
+
+
+def test_ensure_storage_volume_omits_initial_copy_when_unset() -> None:
+    # given a storage pool without the named custom volume
+    with patch("ask.incus.subprocess.run") as run:
+        run.side_effect = [
+            _list_volumes_result(),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
+        ]
+
+        # when ensuring the volume without an initial copy
+        ensure_storage_volume("default", "plain")
+
+    # then the create command does not mention initial.copy, keeping older
+    # Incus versions working
+    create_calls = [c for c in run.call_args_list if "create" in c.args[0]]
+    assert len(create_calls) == 1
+    assert not any("initial.copy" in arg for arg in create_calls[0].args[0])
+
+
+def test_ensure_storage_volume_passes_initial_copy_when_set() -> None:
+    # given a storage pool without the named custom volume
+    with patch("ask.incus.subprocess.run") as run:
+        run.side_effect = [
+            _list_volumes_result(),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
+        ]
+
+        # when ensuring the volume with initial_copy enabled
+        ensure_storage_volume("default", "seeded", True)
+
+    # then the create command carries initial.copy=true
+    run.assert_any_call(
+        [
+            "incus",
+            "storage",
+            "volume",
+            "create",
+            "default",
+            "seeded",
+            "initial.copy=true",
+        ],
+        check=True,
+    )
+
+
 def test_converge_volumes_does_not_recreate_an_existing_volume() -> None:
     # given a pool that already has the desired custom volume
     container = Container("my-project")
@@ -1952,7 +2023,7 @@ def test_converge_volumes_does_not_recreate_an_existing_volume() -> None:
         ]
 
         # when converging the global volume mount
-        container.converge_volumes("default", [("shared-data", Path("/shared"))])
+        container.converge_volumes("default", [("shared-data", Path("/shared"), False)])
 
     # then no "storage volume create" call is made, only the attach
     create_calls = [c for c in run.call_args_list if "create" in c.args[0]]
@@ -1968,7 +2039,7 @@ def test_converge_volumes_does_not_reattach_an_already_attached_volume() -> None
         run.return_value = _list_devices_result("root", "volume-shared-data-shared")
 
         # when converging the same volume mount again
-        container.converge_volumes("default", [("shared-data", Path("/shared"))])
+        container.converge_volumes("default", [("shared-data", Path("/shared"), False)])
 
     # then no attach or create call is made
     attach_calls = [c for c in run.call_args_list if "attach" in c.args[0]]

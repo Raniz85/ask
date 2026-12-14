@@ -522,7 +522,10 @@ def _converge_container(
     provisioner.provision_user_session(user)
     container.converge(mounts)
     volumes = resolved.volumes_for(user, slug.slugify(project_dir.name))
-    container.converge_volumes(_STORAGE_POOL, [(v.volume, v.target) for v in volumes])
+    container.converge_volumes(
+        _STORAGE_POOL,
+        [(v.volume, v.target, v.initial_copy) for v in volumes],
+    )
     provisioner.fix_bind_mount_ownership(
         [mount.container_path for mount in mounts]
         + [volume.target for volume in volumes],

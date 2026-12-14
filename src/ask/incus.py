@@ -222,7 +222,7 @@ def _add_disk_device(container_name: str, device_name: str, mount: Mount) -> Non
     _incus(command)
 
 
-def ensure_storage_volume(pool: str, volume: str) -> None:
+def ensure_storage_volume(pool: str, volume: str, initial_copy: bool = False) -> None:
     result = _incus(
         [
             "incus",
@@ -239,7 +239,12 @@ def ensure_storage_volume(pool: str, volume: str) -> None:
         capture=True,
     )
     if volume not in result.stdout.splitlines():
-        _incus(["incus", "storage", "volume", "create", pool, volume])
+        command = ["incus", "storage", "volume", "create", pool, volume]
+        # initial.copy is a very recent Incus feature; only pass it when set,
+        # so older versions keep working
+        if initial_copy:
+            command.append("initial.copy=true")
+        _incus(command)
 
 
 def volume_device_name_for(volume: str, target: Path) -> str:
@@ -589,12 +594,14 @@ class Container:
     def _volume_devices(self) -> set[str]:
         return {d for d in self._device_names() if d.startswith("volume-")}
 
-    def converge_volumes(self, pool: str, volumes: list[tuple[str, Path]]) -> None:
+    def converge_volumes(
+        self, pool: str, volumes: list[tuple[str, Path, bool]]
+    ) -> None:
         """Attach every desired volume, creating it if needed, and detach
         ask-managed volume devices that are no longer desired."""
         desired = {
-            volume_device_name_for(volume, target): (volume, target)
-            for volume, target in volumes
+            volume_device_name_for(volume, target): (volume, target, initial_copy)
+            for volume, target, initial_copy in volumes
         }
         existing = self._volume_devices()
         to_remove = existing - desired.keys()
@@ -604,8 +611,8 @@ class Container:
         }
         for device_name in to_remove:
             self.detach_volume(device_name)
-        for device_name, (volume, target) in to_add.items():
-            ensure_storage_volume(pool, volume)
+        for device_name, (volume, target, initial_copy) in to_add.items():
+            ensure_storage_volume(pool, volume, initial_copy)
             self.attach_volume(pool, volume, device_name, target)
 
     def converge(self, mounts: list[Mount]) -> None:

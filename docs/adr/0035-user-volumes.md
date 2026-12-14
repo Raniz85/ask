@@ -17,10 +17,16 @@ volumes provide exactly that, and Ask already attaches shared cache volumes
 ## Decision
 
 Layers and the manifest accept `[[volumes]]` tables with a `name`, a
-container `target`, and `global` (default `false`). A global volume's Incus
-volume name is the configured name, so all asks declaring it share one
-volume. A local volume's name is prefixed with the ask's container name:
-`__<ask>__<name>`.
+container `target`, `global` (default `false`), and `initial_copy`
+(default `false`). A global volume's Incus volume name is the configured
+name, so all asks declaring it share one volume. A local volume's name is
+prefixed with the ask's container name: `__<ask>__<name>`.
+
+`initial_copy` names a host path copied into the volume when it is first
+created (`incus storage volume create ... initial.copy=<path>`). Because
+`initial.copy` is a very recent Incus feature, it is only passed to Incus
+when set; the default `false` leaves the command untouched so older Incus
+versions keep working.
 
 At converge, each desired volume is created in the `default` pool if missing
 and attached under a device name derived from volume name and target

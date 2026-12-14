@@ -372,6 +372,12 @@ class Volume:
             description="Share the volume between asks; `false` makes it specific to this ask.",
         ),
     ] = False
+    initial_copy: Annotated[
+        StrictBool,
+        Field(
+            description="Seed the volume with whatever is inside the container at the mount path when it is first created. Only passed to Incus when `true`, for compatibility with older Incus versions."
+        ),
+    ] = False
 
 
 Volumes = list[Volume]

@@ -676,6 +676,41 @@ def test_load_reads_volumes_from_toml(tmp_path: Path) -> None:
     ]
 
 
+def test_load_reads_volume_initial_copy_from_toml(tmp_path: Path) -> None:
+    # given a manifest declaring a volume with initial_copy enabled, and one
+    # without it
+    manifest_path = _manifest_file(
+        tmp_path,
+        '[[volumes]]\nname = "seeded"\ntarget = "/data"\ninitial_copy = true\n[[volumes]]\nname = "plain"\ntarget = "/plain"\n',
+    )
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then initial_copy is read as a boolean, defaulting to false
+    assert manifest.volumes == [
+        Volume(name="seeded", target=Path("/data"), initial_copy=True),
+        Volume(name="plain", target=Path("/plain")),
+    ]
+
+
+def test_load_rejects_a_non_boolean_volume_initial_copy(tmp_path: Path) -> None:
+    # given a manifest with a volume whose initial_copy is not a boolean
+    manifest_path = _manifest_file(
+        tmp_path,
+        '[[volumes]]\nname = "data"\ntarget = "/data"\ninitial_copy = "/srv/seed"\n',
+    )
+
+    # when loading the manifest
+    with pytest.raises(ConfigError) as error:
+        load(manifest_path)
+
+    # then the value is reported
+    assert error.value.problems == [
+        "volumes.0.initial_copy: Input should be a valid boolean"
+    ]
+
+
 def test_volumes_merges_layers_before_the_manifest() -> None:
     # given a layer volume and a manifest volume
     resolved = _resolved(
@@ -741,8 +776,40 @@ def test_volumes_for_resolves_names_and_expands_targets_against_the_container_ho
     # then the local volume gets the ask-prefixed name, the global one keeps
     # its name, and the "~" target expands to the container user's home
     assert mounts == [
-        VolumeMount(volume="__my-project__data", target=Path("/data")),
-        VolumeMount(volume="dot-local", target=Path("/home/raniz/.local")),
+        VolumeMount(
+            volume="__my-project__data", target=Path("/data"), initial_copy=False
+        ),
+        VolumeMount(
+            volume="dot-local", target=Path("/home/raniz/.local"), initial_copy=False
+        ),
+    ]
+
+
+def test_volumes_for_passes_initial_copy_through_when_set() -> None:
+    # given a volume with initial_copy enabled
+    resolved = _resolved(
+        {},
+        Manifest(
+            volumes=[
+                Volume(
+                    name="seeded",
+                    target=Path("/data"),
+                    initial_copy=True,
+                )
+            ]
+        ),
+    )
+
+    # when resolving the volume mounts
+    mounts = resolved.volumes_for(_user(), "my-project")
+
+    # then the flag is carried through
+    assert mounts == [
+        VolumeMount(
+            volume="__my-project__seeded",
+            target=Path("/data"),
+            initial_copy=True,
+        )
     ]
 
 

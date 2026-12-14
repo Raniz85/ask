@@ -782,13 +782,45 @@ def test_converge_attaches_resolved_volumes_prefixed_for_local_and_shared_as_is(
 
     # then the volumes are converged into the default pool: the local one
     # prefixed with the container name, the global one as-is, with the "~"
-    # target expanded to the container user's home
+    # target expanded to the container user's home, and no initial copies
     container.converge_volumes.assert_called_once_with(
         "default",
         [
-            ("dot-local", Path("/home/raniz/.local")),
-            ("__my-project__data", Path("/data")),
+            ("dot-local", Path("/home/raniz/.local"), False),
+            ("__my-project__data", Path("/data"), False),
         ],
+    )
+
+
+def test_converge_passes_volume_initial_copy_through_when_set(
+    tmp_path: Path,
+) -> None:
+    # given a project declaring a volume with initial_copy enabled
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[[volumes]]\nname = "seeded"\ntarget = "/data"\ninitial_copy = true\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner"),
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the initial_copy flag is passed to the volume converge
+    container.converge_volumes.assert_called_once_with(
+        "default",
+        [("__my-project__seeded", Path("/data"), True)],
     )
 
 
