@@ -12,10 +12,18 @@ from ask.config import (
     LayerWhen,
     ManagedFile,
     Services,
+    Volume,
 )
 from ask.ide import Ide
 from ask.incus import Mount
-from ask.manifest import LayerMatch, Manifest, ResolvedManifest, load
+from ask.manifest import (
+    LayerMatch,
+    Manifest,
+    ResolvedManifest,
+    VolumeMount,
+    load,
+    volume_name_for,
+)
 from ask.tool_manager import Mise
 from ask.user import ResolvedUser
 
@@ -649,6 +657,93 @@ def test_bind_mounts_leaves_out_layers_that_are_not_applied(tmp_path: Path) -> N
 
     # then only the applied layer's path is mounted
     assert mounts == [BindMount(source=Path("/base"))]
+
+
+def test_load_reads_volumes_from_toml(tmp_path: Path) -> None:
+    # given a manifest file declaring local and global volumes
+    manifest_path = _manifest_file(
+        tmp_path,
+        '[[volumes]]\nname = "data"\ntarget = "/data"\n[[volumes]]\nname = "shared"\ntarget = "~/.local/share"\nglobal = true\n',
+    )
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then the volumes are read, with `global` mapped to shared
+    assert manifest.volumes == [
+        Volume(name="data", target=Path("/data")),
+        Volume(name="shared", target=Path("~/.local/share"), shared=True),
+    ]
+
+
+def test_volumes_merges_layers_before_the_manifest() -> None:
+    # given a layer volume and a manifest volume
+    resolved = _resolved(
+        {"base": Layer(volumes=[Volume(name="layer-vol", target=Path("/layer"))])},
+        Manifest(volumes=[Volume(name="project-vol", target=Path("/project"))]),
+    )
+
+    # when resolving the full set of volumes
+    # then the layer volume comes first, followed by the manifest's
+    assert resolved.volumes == [
+        Volume(name="layer-vol", target=Path("/layer")),
+        Volume(name="project-vol", target=Path("/project")),
+    ]
+
+
+def test_volumes_deduplicates_identical_entries_across_layers() -> None:
+    # given the same volume declared in two layers
+    volume = Volume(name="data", target=Path("/data"))
+    resolved = _resolved(
+        {"base": Layer(volumes=[volume]), "extra": Layer(volumes=[volume])},
+    )
+
+    # when resolving the full set of volumes
+    # then it appears once
+    assert resolved.volumes == [volume]
+
+
+def test_volume_name_for_keeps_global_volume_names() -> None:
+    # given a global volume
+    volume = Volume(name="shared", target=Path("/shared"), shared=True)
+
+    # when deriving its Incus volume name
+    # then the name is used as-is, shared between asks
+    assert volume_name_for("my-project", volume) == "shared"
+
+
+def test_volume_name_for_prefixes_local_volume_names_with_the_ask_name() -> None:
+    # given a local volume
+    volume = Volume(name="data", target=Path("/data"))
+
+    # when deriving its Incus volume name
+    # then the ask's name prefixes it
+    assert volume_name_for("my-project", volume) == "__my-project__data"
+
+
+def test_volumes_for_resolves_names_and_expands_targets_against_the_container_home() -> (
+    None
+):
+    # given local and global volumes, one with a "~" target
+    resolved = _resolved(
+        {},
+        Manifest(
+            volumes=[
+                Volume(name="data", target=Path("/data")),
+                Volume(name="dot-local", target=Path("~/.local"), shared=True),
+            ]
+        ),
+    )
+
+    # when resolving the volume mounts for an ask and its container user
+    mounts = resolved.volumes_for(_user(), "my-project")
+
+    # then the local volume gets the ask-prefixed name, the global one keeps
+    # its name, and the "~" target expands to the container user's home
+    assert mounts == [
+        VolumeMount(volume="__my-project__data", target=Path("/data")),
+        VolumeMount(volume="dot-local", target=Path("/home/raniz/.local")),
+    ]
 
 
 def test_bind_mounts_for_mounts_a_path_at_the_same_path(tmp_path: Path) -> None:

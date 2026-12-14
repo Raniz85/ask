@@ -750,6 +750,111 @@ def test_converge_prepares_the_user_and_mounts_before_installing_packages(
     ]
 
 
+def test_converge_attaches_resolved_volumes_prefixed_for_local_and_shared_as_is(
+    tmp_path: Path,
+) -> None:
+    # given a project declaring a local volume, and a layer declaring a global
+    # one with a "~" target
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[[volumes]]\nname = "data"\ntarget = "/data"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + '[[layers.base.volumes]]\nname = "dot-local"\ntarget = "~/.local"\nglobal = true\n'
+        '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner"),
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the volumes are converged into the default pool: the local one
+    # prefixed with the container name, the global one as-is, with the "~"
+    # target expanded to the container user's home
+    container.converge_volumes.assert_called_once_with(
+        "default",
+        [
+            ("dot-local", Path("/home/raniz/.local")),
+            ("__my-project__data", Path("/data")),
+        ],
+    )
+
+
+def test_converge_makes_volume_targets_writable_by_the_container_user(
+    tmp_path: Path,
+) -> None:
+    # given a project declaring a volume under the container user's home
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        '[[volumes]]\nname = "dot-local"\ntarget = "~/.local"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the volume target is included in the paths whose ownership is
+    # fixed for the container user, like bind mounts
+    provisioner = provisioner_cls.return_value
+    owned = provisioner.fix_bind_mount_ownership.call_args.args[0]
+    assert Path("/home/raniz/.local") in owned
+
+
+def test_dump_lists_resolved_volumes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "500")
+    # given a manifest with a local volume and a layer with a global one
+    out = _dump_in_project(
+        tmp_path,
+        capsys,
+        manifest='[[volumes]]\nname = "data"\ntarget = "/data"\n',
+        layer='[[layers.base.volumes]]\nname = "dot-local"\ntarget = "~/.local"\nglobal = true\n',
+    )
+
+    # then the resolved volumes are listed with their effective volume names
+    # and expanded targets
+    assert (
+        "volumes:\n  dot-local -> /home/raniz/.local\n  __my-project__data -> /data"
+        in out
+    )
+
+
+def test_dump_lists_no_volumes_when_none_are_configured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "500")
+    # given a project without any volumes
+    out = _dump_in_project(tmp_path, capsys)
+
+    # then the volumes section is empty
+    assert "volumes:\n  (none)" in out
+
+
 def test_converge_shares_and_cleans_the_pacman_cache_on_arch(tmp_path: Path) -> None:
     # given a project directory on the arch distribution
     project_dir = tmp_path / "my-project"

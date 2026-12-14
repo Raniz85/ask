@@ -12,6 +12,19 @@ packages = [
 scripts.test = "uv run pytest"
 scripts.lint = "uv run ruff check"
 
+# Incus storage volumes to attach, persisting data in the container's own
+# storage so it survives destroying and recreating the ask. A local volume
+# (the default) is prefixed with the ask's name; global = true shares the
+# volume between all asks using the same name. "~" in target expands to the
+# container user's home directory.
+# [[volumes]]
+# name = "data"
+# target = "/var/lib/myapp"
+# [[volumes]]
+# name = "dot-local"
+# target = "~/.local"
+# global = true
+
 # Files to write in the container, overriding flavour layers for the same path
 # [[files]]
 # path = "/etc/motd"

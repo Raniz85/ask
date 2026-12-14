@@ -19,6 +19,7 @@ from ask.config import (
     LayerWhen,
     ManagedFile,
     User,
+    Volume,
     default_dir,
     load,
     read_toml,
@@ -452,6 +453,71 @@ def test_load_rejects_unknown_bind_mount_keys(tmp_path: Path) -> None:
 
     # then the key is reported
     assert error.value.problems == ["layers.base.bind_mounts.0.read_only: unknown key"]
+
+
+def test_load_reads_layer_volumes_from_toml(tmp_path: Path) -> None:
+    # given a layer declaring local and global volumes
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\n[[layers.base.volumes]]\nname = "data"\ntarget = "/data"\n[[layers.base.volumes]]\nname = "shared"\ntarget = "~/.local/share"\nglobal = true\n',
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the volumes are read, with `global` mapped to shared and defaulting
+    # to false
+    assert config.flavors["arch"].layers["base"].volumes == [
+        Volume(name="data", target=Path("/data")),
+        Volume(name="shared", target=Path("~/.local/share"), shared=True),
+    ]
+
+
+def test_load_rejects_a_relative_volume_target(tmp_path: Path) -> None:
+    # given a layer with a volume whose target is a relative path
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\n[[layers.base.volumes]]\nname = "data"\ntarget = "data"\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the target is reported
+    assert error.value.problems == [
+        "layers.base.volumes.0.target: target must be absolute or start with ~"
+    ]
+
+
+def test_load_rejects_unknown_volume_keys(tmp_path: Path) -> None:
+    # given a layer with a volume table holding a misspelt key
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\n[[layers.base.volumes]]\nname = "data"\ntarget = "/data"\nshare = true\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the key is reported
+    assert error.value.problems == ["layers.base.volumes.0.share: unknown key"]
+
+
+def test_load_rejects_a_volume_without_a_name(tmp_path: Path) -> None:
+    # given a layer with a volume table missing its name
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\n[[layers.base.volumes]]\ntarget = "/data"\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the missing name is reported
+    assert error.value.problems == ["layers.base.volumes.0.name: Field required"]
 
 
 def test_load_resolves_layer_taskfiles_relative_to_the_flavour_file(

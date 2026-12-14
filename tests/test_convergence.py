@@ -56,6 +56,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
             {
                 "name": "base",
                 "bind_mounts": [],
+                "volumes": [],
                 "taskfiles": [],
                 "files": [],
                 "packages": ["git"],
@@ -78,6 +79,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
             "bind_mounts": [
                 {"source": "/src", "target": None, "readonly": False, "required": True}
             ],
+            "volumes": [],
             "tool_managers": ["mise"],
             "services": {"system": {}, "user": {}},
             "env": {},

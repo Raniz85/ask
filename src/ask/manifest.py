@@ -16,6 +16,8 @@ from ask.config import (
     Layer,
     ManagedFile,
     Services,
+    Volume,
+    Volumes,
     _parse_services,
     _validate,
     read_toml,
@@ -60,6 +62,12 @@ class Manifest:
         BindMounts,
         Field(
             description="Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory."
+        ),
+    ] = field(default_factory=list)
+    volumes: Annotated[
+        Volumes,
+        Field(
+            description="Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`."
         ),
     ] = field(default_factory=list)
     services: Annotated[
@@ -107,6 +115,21 @@ def load(path: Path) -> Manifest:
     m = _validate(path, data, Manifest)
     m.taskfiles = resolve_taskfile_paths(path, m.taskfiles)
     return m
+
+
+@dataclass(frozen=True)
+class VolumeMount:
+    """A resolved storage volume: its Incus volume name and the container path it mounts at."""
+
+    volume: str
+    target: Path
+
+
+def volume_name_for(ask_name: str, volume: Volume) -> str:
+    """Global volumes keep their name, local ones are prefixed with the ask's name."""
+    if volume.shared:
+        return volume.name
+    return f"__{ask_name}__{volume.name}"
 
 
 @dataclass
@@ -190,6 +213,25 @@ class ResolvedManifest:
             for mount in self.bind_mounts
             if mount.required or mount.source.exists()
         ]
+
+    @property
+    def volumes(self) -> list[Volume]:
+        volumes: list[Volume] = []
+        for layer in self._configured_layers():
+            volumes += layer.volumes
+        return list(dict.fromkeys(volumes))
+
+    def volumes_for(self, user: ResolvedUser, ask_name: str) -> list[VolumeMount]:
+        def resolve(volume: Volume) -> VolumeMount:
+            target = volume.target
+            if target.parts[0] == "~":
+                target = Path(f"/home/{user.name}", *target.parts[1:])
+            return VolumeMount(
+                volume=volume_name_for(ask_name, volume),
+                target=target,
+            )
+
+        return [resolve(volume) for volume in self.volumes]
 
     @property
     def taskfiles(self) -> list[Path]:

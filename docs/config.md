@@ -16,6 +16,7 @@ It is defined in a file called _ask.toml_ and is usually checked in and shared b
 | --------------- | -------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages`      | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                                   |
 | `bind_mounts`   | list                       | no       | Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.                                                                                                                  |
+| `volumes`       | list                       | no       | Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`.                                                                                                                                                  |
 | `services`      | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers. |
 | `tool_managers` | list                       | no       | Tool managers to provision the project's tools with, e.g. `mise`.                                                                                                                                                                                                |
 | `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                                                                                            |
@@ -85,6 +86,7 @@ The manifest is applied as the topmost layer.
 | Key           | Type                       | Required | Description                                                                                                                                                                                                                                     |
 | ------------- | -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bind_mounts` | list                       | no       | Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.                                                                                                 |
+| `volumes`     | list                       | no       | Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`.                                                                                                                                 |
 | `packages`    | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                  |
 | `services`    | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`) and run in the user's systemd session. |
 | `agents`      | table                      | no       | Agents to enable in the layer; agent names map to `true`/`false` or a settings table.                                                                                                                                                           |
@@ -126,6 +128,40 @@ _Bind mount tables (entries of `bind_mounts` in ask.toml or a flavour layer):_
 | `target`   | string  | no       | Container path to mount at, `null` for the source path; `~` expands to the container user's home directory. Defaults to `null`. |
 | `readonly` | boolean | no       | Mount read-only in the container. Defaults to `false`.                                                                          |
 | `required` | boolean | no       | Fail when the source does not exist; when `false` a missing source is skipped. Defaults to `true`.                              |
+
+<!-- /ask:gen -->
+
+### Volumes
+
+`volumes` lists Incus storage volumes to attach into the container, in flavour layers as `[[layers.<layer>.volumes]]` and in the manifest as `[[volumes]]`.
+Volumes persist data in the container's own storage, so it survives `ask destroy` and `ask create` without living on the host.
+Layers apply bottom-up and identical entries from several layers are attached once.
+
+```toml
+[[volumes]]
+name = "data"
+target = "/var/lib/myapp"
+
+# Shared between all asks using the same name
+[[volumes]]
+name = "dot-local"
+target = "~/.local"
+global = true
+```
+
+A `global = true` volume is shared between asks: its Incus volume name is the configured `name`.
+A local volume (the default) is ask-specific and its Incus volume name is prefixed with the ask's name: `__<ask>__<name>`.
+In `target`, `~` expands to the container user's home directory.
+
+<!-- ask:gen:volumes -->
+
+_Volume tables (`[[volumes]]` in ask.toml or `[[layers.<layer>.volumes]]` in a flavour):_
+
+| Key      | Type    | Required | Description                                                                                       |
+| -------- | ------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `name`   | string  | yes      | Volume name; a `global` volume uses this name as-is, a local one is prefixed with the ask's name. |
+| `target` | string  | yes      | Container path to mount the volume at; `~` expands to the container user's home directory.        |
+| `global` | boolean | no       | Share the volume between asks; `false` makes it specific to this ask. Defaults to `false`.        |
 
 <!-- /ask:gen -->
 

@@ -9,7 +9,9 @@ from typing import Annotated
 
 from pydantic import (
     AfterValidator,
+    AliasChoices,
     BeforeValidator,
+    ConfigDict,
     Field,
     StrictBool,
     StrictInt,
@@ -345,6 +347,36 @@ class BindMount:
 BindMounts = list[Annotated[BindMount, BeforeValidator(_bind_mount_table)]]
 
 
+@dataclass(frozen=True)
+class Volume:
+    __pydantic_config__ = FORBID_UNKNOWN_KEYS | ConfigDict(populate_by_name=True)
+    name: Annotated[
+        StrictStr,
+        Field(
+            description="Volume name; a `global` volume uses this name as-is, a local one is prefixed with the ask's name."
+        ),
+    ]
+    target: Annotated[
+        Path,
+        AfterValidator(_check_bind_mount_target),
+        Field(
+            description="Container path to mount the volume at; `~` expands to the container user's home directory."
+        ),
+    ]
+    shared: Annotated[
+        StrictBool,
+        Field(
+            default=False,
+            validation_alias=AliasChoices("global", "shared"),
+            serialization_alias="global",
+            description="Share the volume between asks; `false` makes it specific to this ask.",
+        ),
+    ] = False
+
+
+Volumes = list[Volume]
+
+
 @dataclass
 class Layer:
     __pydantic_config__ = FORBID_UNKNOWN_KEYS
@@ -352,6 +384,12 @@ class Layer:
         BindMounts,
         Field(
             description="Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory."
+        ),
+    ] = field(default_factory=list)
+    volumes: Annotated[
+        Volumes,
+        Field(
+            description="Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`."
         ),
     ] = field(default_factory=list)
     packages: Annotated[

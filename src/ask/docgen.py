@@ -209,6 +209,13 @@ def sections() -> dict[str, str]:
                 *_table(config_def("BindMount"), defs),
             ]
         ),
+        "volumes": "\n".join(
+            [
+                "_Volume tables (`[[volumes]]` in ask.toml or `[[layers.<layer>.volumes]]` in a flavour):_",
+                "",
+                *_table(config_def("Volume"), defs),
+            ]
+        ),
         "files": "\n".join(
             [
                 "_Files to write in the container (`[[files]]` in ask.toml, `[[layers.<layer>.files]]` in a flavour):_",

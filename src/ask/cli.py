@@ -53,6 +53,9 @@ _INVOCATION_REFRESH_INTERVAL = 60
 # it again even when its configuration has not changed.
 _CONVERGENCE_MAX_AGE = timedelta(weeks=1)
 
+# The Incus storage pool user volumes live in.
+_STORAGE_POOL = "default"
+
 # Command-specific arguments for CLI
 CreateMissing = Annotated[
     bool,
@@ -316,6 +319,12 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
     console.print("\nbind mounts:")
     _print_mounts(console, _all_mounts(resolved), "  ")
 
+    console.print("\nvolumes:")
+    if not resolved.volumes:
+        console.print("  (none)")
+    for volume in resolved.volumes_for(user, slug.slugify(resolved.project_dir.name)):
+        console.print(f"  {volume.volume} -> {volume.target}")
+
     console.print("\nservices:")
     _print_pairs(console, resolved.services.system, "  ")
     if resolved.services.user:
@@ -512,8 +521,12 @@ def _converge_container(
     provisioner.provision_user(user)
     provisioner.provision_user_session(user)
     container.converge(mounts)
+    volumes = resolved.volumes_for(user, slug.slugify(project_dir.name))
+    container.converge_volumes(_STORAGE_POOL, [(v.volume, v.target) for v in volumes])
     provisioner.fix_bind_mount_ownership(
-        [mount.container_path for mount in mounts], user
+        [mount.container_path for mount in mounts]
+        + [volume.target for volume in volumes],
+        user,
     )
 
     # vendor apt repositories must be registered before the packages they

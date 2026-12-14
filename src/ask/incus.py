@@ -242,6 +242,11 @@ def ensure_storage_volume(pool: str, volume: str) -> None:
         _incus(["incus", "storage", "volume", "create", pool, volume])
 
 
+def volume_device_name_for(volume: str, target: Path) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]", "-", f"{volume}{target}")
+    return f"volume-{slug}"
+
+
 def _remove_device(container_name: str, device_name: str) -> None:
     _incus(
         ["incus", "config", "device", "remove", container_name, device_name],
@@ -574,6 +579,34 @@ class Container:
             ]
         )
         self._devices_changed()
+
+    def detach_volume(self, device_name: str) -> None:
+        if device_name not in self._device_names():
+            return
+        _remove_device(self.name, device_name)
+        self._devices_changed()
+
+    def _volume_devices(self) -> set[str]:
+        return {d for d in self._device_names() if d.startswith("volume-")}
+
+    def converge_volumes(self, pool: str, volumes: list[tuple[str, Path]]) -> None:
+        """Attach every desired volume, creating it if needed, and detach
+        ask-managed volume devices that are no longer desired."""
+        desired = {
+            volume_device_name_for(volume, target): (volume, target)
+            for volume, target in volumes
+        }
+        existing = self._volume_devices()
+        to_remove = existing - desired.keys()
+        to_add = {
+            device_name: desired[device_name]
+            for device_name in desired.keys() - existing
+        }
+        for device_name in to_remove:
+            self.detach_volume(device_name)
+        for device_name, (volume, target) in to_add.items():
+            ensure_storage_volume(pool, volume)
+            self.attach_volume(pool, volume, device_name, target)
 
     def converge(self, mounts: list[Mount]) -> None:
         desired = {device_name_for(mount.container_path): mount for mount in mounts}

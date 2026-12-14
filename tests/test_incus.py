@@ -22,6 +22,7 @@ from ask.incus import (
     known_distributions,
     list_asks,
     stale_packages,
+    volume_device_name_for,
 )
 
 
@@ -1896,3 +1897,156 @@ def test_set_flavour_stores_the_flavour_and_layers_under_user_keys() -> None:
         ],
         check=True,
     )
+
+
+def test_volume_device_name_for_produces_a_stable_slug_from_volume_and_target() -> None:
+    # given a volume name and a target path
+    # when deriving its device name
+    # then the same pair always produces the same, filesystem-path-free name,
+    # prefixed "volume-"
+    assert (
+        volume_device_name_for("__my-project__data", Path("/home/raniz/data"))
+        == "volume-__my-project__data-home-raniz-data"
+    )
+
+
+def test_converge_volumes_creates_and_attaches_a_missing_volume() -> None:
+    # given a container with no volume devices, and a desired volume
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root", "eth0")
+
+        # when converging the volume mount
+        container.converge_volumes("default", [("__my-project__data", Path("/data"))])
+
+    # then the custom volume is created in the pool, then attached at the
+    # target under a device name derived from the volume and target
+    run.assert_any_call(
+        ["incus", "storage", "volume", "create", "default", "__my-project__data"],
+        check=True,
+    )
+    run.assert_any_call(
+        [
+            "incus",
+            "storage",
+            "volume",
+            "attach",
+            "default",
+            "__my-project__data",
+            "my-project",
+            "volume-__my-project__data-data",
+            "/data",
+        ],
+        check=True,
+    )
+
+
+def test_converge_volumes_does_not_recreate_an_existing_volume() -> None:
+    # given a pool that already has the desired custom volume
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.side_effect = [
+            _list_devices_result("root"),
+            _list_volumes_result("shared-data"),
+            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
+        ]
+
+        # when converging the global volume mount
+        container.converge_volumes("default", [("shared-data", Path("/shared"))])
+
+    # then no "storage volume create" call is made, only the attach
+    create_calls = [c for c in run.call_args_list if "create" in c.args[0]]
+    attach_calls = [c for c in run.call_args_list if "attach" in c.args[0]]
+    assert create_calls == []
+    assert len(attach_calls) == 1
+
+
+def test_converge_volumes_does_not_reattach_an_already_attached_volume() -> None:
+    # given a container that already has the volume's device
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root", "volume-shared-data-shared")
+
+        # when converging the same volume mount again
+        container.converge_volumes("default", [("shared-data", Path("/shared"))])
+
+    # then no attach or create call is made
+    attach_calls = [c for c in run.call_args_list if "attach" in c.args[0]]
+    create_calls = [c for c in run.call_args_list if "create" in c.args[0]]
+    assert attach_calls == []
+    assert create_calls == []
+
+
+def test_converge_volumes_detaches_volume_devices_no_longer_desired() -> None:
+    # given a container with a stale ask-managed volume device
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root", "volume--old-data-data")
+
+        # when converging without any volumes
+        container.converge_volumes("default", [])
+
+    # then the stale volume device is removed
+    run.assert_any_call(
+        [
+            "incus",
+            "config",
+            "device",
+            "remove",
+            "my-project",
+            "volume--old-data-data",
+        ],
+        check=True,
+    )
+
+
+def test_converge_volumes_leaves_non_volume_devices_alone() -> None:
+    # given a container with profile devices and a pacman cache volume device
+    # (not ask-managed with the "volume-" prefix)
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root", "eth0", "pacman-cache")
+
+        # when converging without volumes
+        container.converge_volumes("default", [])
+
+    # then no device is removed
+    remove_calls = [c for c in run.call_args_list if "remove" in c.args[0]]
+    assert remove_calls == []
+
+
+def test_detach_volume_removes_an_existing_device() -> None:
+    # given a container with the volume device attached
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("volume-data-data")
+
+        # when detaching it
+        container.detach_volume("volume-data-data")
+
+    # then the device is removed
+    run.assert_any_call(
+        [
+            "incus",
+            "config",
+            "device",
+            "remove",
+            "my-project",
+            "volume-data-data",
+        ],
+        check=True,
+    )
+
+
+def test_detach_volume_does_nothing_when_the_device_is_absent() -> None:
+    # given a container without the volume device
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result("root")
+
+        # when detaching it
+        container.detach_volume("volume-data-data")
+
+    # then no removal happens
+    remove_calls = [c for c in run.call_args_list if "remove" in c.args[0]]
+    assert remove_calls == []
