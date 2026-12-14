@@ -7,6 +7,7 @@ import pytest
 
 from ask.agent import AgentSettings, AgentTable
 from ask.config import (
+    BindMount,
     Config,
     ConfigError,
     Flavor,
@@ -374,8 +375,82 @@ def test_load_reads_layer_bind_mounts(
 
     # then the layer's bind mounts are read, with "~" expanded
     assert config.flavors["arch"].layers == {
-        "python": Layer(bind_mounts=[tmp_path / ".cache" / "uv"])
+        "python": Layer(bind_mounts=[BindMount(source=tmp_path / ".cache" / "uv")])
     }
+
+
+def test_load_reads_layer_bind_mount_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # given a layer with a bind mount table setting every key
+    monkeypatch.setenv("HOME", str(tmp_path))
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        "[layers.base]\n"
+        'bind_mounts = [{ source = "~/.ssh/id_ask", target = "~/.ssh/id_rsa", '
+        "readonly = true, required = false }]\n",
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the source has "~" expanded on the host, while the target keeps "~"
+    # to expand against the container user's home
+    assert config.flavors["arch"].layers["base"].bind_mounts == [
+        BindMount(
+            source=tmp_path / ".ssh" / "id_ask",
+            target=Path("~/.ssh/id_rsa"),
+            readonly=True,
+            required=False,
+        )
+    ]
+
+
+def test_load_defaults_a_bind_mount_table(tmp_path: Path) -> None:
+    # given a layer with a bind mount table giving only its source
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[layers.base]\nbind_mounts = [{ source = "/srv" }]\n'
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then it mounts at the source path, read-write, and is required
+    assert config.flavors["arch"].layers["base"].bind_mounts == [
+        BindMount(source=Path("/srv"), target=None, readonly=False, required=True)
+    ]
+
+
+def test_load_rejects_a_relative_bind_mount_target(tmp_path: Path) -> None:
+    # given a layer with a bind mount table whose target is a relative path
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\nbind_mounts = [{ source = "/srv", target = "srv" }]\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the target is reported
+    assert error.value.problems == [
+        "layers.base.bind_mounts.0.target: target must be absolute or start with ~"
+    ]
+
+
+def test_load_rejects_unknown_bind_mount_keys(tmp_path: Path) -> None:
+    # given a layer with a bind mount table holding a misspelt key
+    flavors_dir = _flavor_with_layers(
+        tmp_path,
+        '[layers.base]\nbind_mounts = [{ source = "/srv", read_only = true }]\n',
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then the key is reported
+    assert error.value.problems == ["layers.base.bind_mounts.0.read_only: unknown key"]
 
 
 def test_load_resolves_layer_taskfiles_relative_to_the_flavour_file(

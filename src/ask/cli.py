@@ -133,10 +133,13 @@ INIT_TEMPLATE = """\
 #   "python",
 # ]
 
-# Host directories to mount into the container at the same path.
+# Host paths to mount into the container at the same path.
 # "~" expands to your home directory.
+# A table sets the container path ("~" there is the container user's home),
+# read-only mounting, and whether a missing source is skipped:
 # bind_mounts = [
 #   "~/.cache/uv",
+#   { source = "~/.ssh/id_rsa_ask", target = "~/.ssh/id_rsa", readonly = true, required = false },
 # ]
 
 # Systemd units to enable, disable or mask in the container.
@@ -230,8 +233,9 @@ def _all_packages(
 def _all_mounts(resolved: manifest.ResolvedManifest) -> list[incus.Mount]:
     user = config.resolve_user(resolved.flavor)
     user_shell = shell.resolve(user.shell)
-    bind_mounts = [resolved.project_dir] + resolved.bind_mounts
-    mounts = [incus.Mount(host_path=p, container_path=p) for p in bind_mounts]
+    project = resolved.project_dir
+    mounts = [incus.Mount(host_path=project, container_path=project)]
+    mounts += resolved.bind_mounts_for(user)
     mounts += user_shell.mounts_for(user, resolved.flavor.shell.options)
     mounts += resolved.agent_mounts(user)
     mounts += resolved.ide_mounts(user)

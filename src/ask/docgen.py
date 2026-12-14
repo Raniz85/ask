@@ -202,6 +202,13 @@ def sections() -> dict[str, str]:
                 _enum("unit states", sorted(ALLOWED_SERVICE_STATES)),
             ]
         ),
+        "bind-mounts": "\n".join(
+            [
+                "_Bind mount tables (entries of `bind_mounts` in ask.toml or a flavour layer):_",
+                "",
+                *_table(config_def("BindMount"), defs),
+            ]
+        ),
         "files": "\n".join(
             [
                 "_Files to write in the container (`[[files]]` in ask.toml, `[[layers.<layer>.files]]` in a flavour):_",

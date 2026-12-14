@@ -612,6 +612,59 @@ def test_converge_applies_resolved_bind_mounts_including_project_dir(
     )
 
 
+def test_converge_mounts_bind_mount_tables_for_the_container_user(
+    tmp_path: Path,
+) -> None:
+    # given a layer bind mounting a key read-only under the container user's
+    # home, and an optional key that does not exist
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    key = tmp_path / "id_ask"
+    key.touch()
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR + "[layers.base]\nbind_mounts = [\n"
+        f'  {{ source = "{key}", target = "~/.ssh/id_rsa", readonly = true }},\n'
+        f'  {{ source = "{tmp_path / "missing"}", required = false }},\n'
+        ']\n[user]\nname = "raniz"\nuid = 1000\n'
+    )
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.Path.home", return_value=home_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner"),
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the key is mounted read-only in the container user's home, and the
+    # missing optional key is not mounted
+    container.converge.assert_called_once_with(
+        [
+            Mount(host_path=project_dir, container_path=project_dir),
+            Mount(
+                host_path=key,
+                container_path=Path("/home/raniz/.ssh/id_rsa"),
+                readonly=True,
+            ),
+            Mount(
+                host_path=home_dir / ".bashrc",
+                container_path=Path("/home/raniz/.bashrc"),
+                readonly=True,
+            ),
+        ]
+    )
+
+
 def test_converge_provisions_the_resolved_user(tmp_path: Path) -> None:
     # given a project directory, and a config declaring a user
     project_dir = tmp_path / "my-project"

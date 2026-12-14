@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from ask import config, manifest
-from ask.config import Config, ConfigError
+from ask.config import BindMount, Config, ConfigError
 from ask.errors import AskError
 from ask.manifest import Manifest, ResolvedManifest
 
@@ -32,11 +32,11 @@ def find_project_dir(start: Path) -> Path:
     return current
 
 
-def _missing_bind_mounts(location: str, bind_mounts: list[Path]) -> list[str]:
+def _missing_bind_mounts(location: str, bind_mounts: list[BindMount]) -> list[str]:
     return [
-        f"{location}bind_mounts.{index}: path {path} does not exist"
-        for index, path in enumerate(bind_mounts)
-        if not path.exists()
+        f"{location}bind_mounts.{index}: path {mount.source} does not exist"
+        for index, mount in enumerate(bind_mounts)
+        if mount.required and not mount.source.exists()
     ]
 
 

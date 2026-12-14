@@ -53,6 +53,9 @@ bind_mounts = [
   "~/.local/share/nvim",
   # Pacman mirrors
   "/etc/pacman.d/mirrorlist",
+  # Advanced format with control of source, target, permissions and if to fail if the source does not exist
+  { source = "~/.ssh/id_rsa_ask", target = "~/.ssh/id_rsa", readonly = true, required = false },
+  { source = "~/.ssh/id_rsa_ask.pub", target = "~/.ssh/id_rsa.pub", readonly = true, required = false },
 ]
 
 # systemd Services to enable

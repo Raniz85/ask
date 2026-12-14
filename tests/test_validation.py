@@ -2,7 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from ask.config import Config, ConfigError, Flavor, FlavorError, Layer, LayerWhen
+from ask.config import (
+    BindMount,
+    Config,
+    ConfigError,
+    Flavor,
+    FlavorError,
+    Layer,
+    LayerWhen,
+)
 from ask.manifest import Manifest, ResolvedManifest
 from ask.shell import ShellOption
 from ask.validation import (
@@ -108,13 +116,26 @@ def test_find_project_dir_returns_the_start_dir_when_no_ask_toml_exists(
 def test_check_manifest_reports_missing_bind_mount_sources(tmp_path: Path) -> None:
     # given a manifest bind mounting a path that exists and one that does not
     missing = tmp_path / "missing"
-    m = Manifest(bind_mounts=[tmp_path, missing])
+    m = Manifest(bind_mounts=[BindMount(source=tmp_path), BindMount(source=missing)])
 
     # when checking it
     problems = check_manifest(m)
 
     # then only the missing path is reported, at its position in the manifest
     assert problems == [f"bind_mounts.1: path {missing} does not exist"]
+
+
+def test_check_manifest_accepts_missing_sources_of_optional_bind_mounts(
+    tmp_path: Path,
+) -> None:
+    # given a manifest with an optional bind mount whose source does not exist
+    m = Manifest(bind_mounts=[BindMount(source=tmp_path / "missing", required=False)])
+
+    # when checking it
+    problems = check_manifest(m)
+
+    # then nothing is reported
+    assert problems == []
 
 
 def test_load_manifest_reports_problems_against_the_file(tmp_path: Path) -> None:
@@ -177,9 +198,12 @@ def test_resolve_project_reports_missing_bind_mount_sources_from_applied_layers(
         distribution="arch",
         default=True,
         layers={
-            "base": Layer(bind_mounts=[tmp_path, missing]),
+            "base": Layer(
+                bind_mounts=[BindMount(source=tmp_path), BindMount(source=missing)]
+            ),
             "python": Layer(
-                bind_mounts=[missing], when=LayerWhen(files=["pyproject.toml"])
+                bind_mounts=[BindMount(source=missing)],
+                when=LayerWhen(files=["pyproject.toml"]),
             ),
         },
     )

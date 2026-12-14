@@ -15,7 +15,7 @@ It is defined in a file called _ask.toml_ and is usually checked in and shared b
 | Key             | Type                       | Required | Description                                                                                                                                                                                                                                                      |
 | --------------- | -------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages`      | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                                   |
-| `bind_mounts`   | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                                                                                                                                                  |
+| `bind_mounts`   | list                       | no       | Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.                                                                                                                  |
 | `services`      | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers. |
 | `tool_managers` | list                       | no       | Tool managers to provision the project's tools with, e.g. `mise`.                                                                                                                                                                                                |
 | `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                                                                                            |
@@ -82,7 +82,7 @@ The manifest is applied as the topmost layer.
 
 | Key           | Type                       | Required | Description                                                                                                                                                                                                                                     |
 | ------------- | -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bind_mounts` | list                       | no       | Host paths to bind-mount into the container; `~` expands to the home directory.                                                                                                                                                                 |
+| `bind_mounts` | list                       | no       | Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.                                                                                                 |
 | `packages`    | list                       | no       | Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.                                                                                                                                  |
 | `services`    | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`) and run in the user's systemd session. |
 | `agents`      | table                      | no       | Agents to enable in the layer; agent names map to `true`/`false` or a settings table.                                                                                                                                                           |
@@ -94,6 +94,36 @@ The manifest is applied as the topmost layer.
 | `when`        | table                      | no       | Condition for the layer to apply; `null` means always. Defaults to `null`.                                                                                                                                                                      |
 
 Known IDEs: `clion`, `code`, `datagrip`, `goland`, `idea`, `phpstorm`, `pycharm`, `rider`, `rubymine`, `rustrover`, `webstorm`, `zed`. In a flavour, `ides` are configured per layer; the manifest has no `ides` key.
+
+<!-- /ask:gen -->
+
+### Bind mounts
+
+`bind_mounts` lists host paths to mount into the container, in flavour layers and in the manifest.
+A plain path such as `"~/.cache/uv"` mounts the host path read-write at the same path in the container, and must exist.
+A table controls the mount in detail:
+
+```toml
+bind_mounts = [
+  "~/.cache/uv",
+  { source = "~/.ssh/id_rsa_ask", target = "~/.ssh/id_rsa", readonly = true, required = false },
+]
+```
+
+In `source`, `~` expands to your home directory on the host; in `target`, it expands to the container user's home directory.
+A mount with `required = false` whose source does not exist is skipped instead of failing validation.
+Identical entries from several layers are mounted once.
+
+<!-- ask:gen:bind-mounts -->
+
+_Bind mount tables (entries of `bind_mounts` in ask.toml or a flavour layer):_
+
+| Key        | Type    | Required | Description                                                                                                                     |
+| ---------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `source`   | string  | yes      | Host path to mount; `~` expands to the home directory.                                                                          |
+| `target`   | string  | no       | Container path to mount at, `null` for the source path; `~` expands to the container user's home directory. Defaults to `null`. |
+| `readonly` | boolean | no       | Mount read-only in the container. Defaults to `false`.                                                                          |
+| `required` | boolean | no       | Fail when the source does not exist; when `false` a missing source is skipped. Defaults to `true`.                              |
 
 <!-- /ask:gen -->
 

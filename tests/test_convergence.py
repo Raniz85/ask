@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ask.agent import AgentSettings, AgentTable
-from ask.config import Flavor, Layer, LayerWhen, User
+from ask.config import BindMount, Flavor, Layer, LayerWhen, User
 from ask.convergence import effective_configuration, fingerprint
 from ask.incus import Fingerprint
 from ask.manifest import Manifest, ResolvedManifest
@@ -17,7 +17,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
     # given a manifest
     m = Manifest(
         packages=["ripgrep"],
-        bind_mounts=[Path("/src")],
+        bind_mounts=[BindMount(source=Path("/src"))],
         tool_managers=["mise"],
     )
 
@@ -75,7 +75,9 @@ def test_effective_configuration_contains_everything_that_converge_uses(
             "taskfiles": [],
             "files": [],
             "packages": ["ripgrep"],
-            "bind_mounts": ["/src"],
+            "bind_mounts": [
+                {"source": "/src", "target": None, "readonly": False, "required": True}
+            ],
             "tool_managers": ["mise"],
             "services": {"system": {}, "user": {}},
             "env": {},

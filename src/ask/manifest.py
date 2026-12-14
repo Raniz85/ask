@@ -9,6 +9,8 @@ from ask import agent, env, ide, tool_manager
 from ask.agent import Agent
 from ask.config import (
     BASE_LAYER,
+    BindMount,
+    BindMounts,
     Flavor,
     HomePath,
     Layer,
@@ -55,9 +57,9 @@ class Manifest:
         ),
     ] = field(default_factory=list)
     bind_mounts: Annotated[
-        list[HomePath],
+        BindMounts,
         Field(
-            description="Host paths to bind-mount into the container; `~` expands to the home directory."
+            description="Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory."
         ),
     ] = field(default_factory=list)
     services: Annotated[
@@ -162,11 +164,18 @@ class ResolvedManifest:
         return [*self._flavor_layers(), self.manifest]
 
     @property
-    def bind_mounts(self) -> list[Path]:
-        mounts: list[Path] = []
+    def bind_mounts(self) -> list[BindMount]:
+        mounts: list[BindMount] = []
         for layer in self._configured_layers():
             mounts += layer.bind_mounts
         return list(dict.fromkeys(mounts))
+
+    def bind_mounts_for(self, user: ResolvedUser) -> list[Mount]:
+        return [
+            mount.mount_for(user)
+            for mount in self.bind_mounts
+            if mount.required or mount.source.exists()
+        ]
 
     @property
     def taskfiles(self) -> list[Path]:

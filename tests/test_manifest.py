@@ -4,7 +4,15 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from ask.agent import Agent, AgentError, AgentSettings, AgentTable
-from ask.config import ConfigError, Flavor, Layer, LayerWhen, ManagedFile, Services
+from ask.config import (
+    BindMount,
+    ConfigError,
+    Flavor,
+    Layer,
+    LayerWhen,
+    ManagedFile,
+    Services,
+)
 from ask.ide import Ide
 from ask.incus import Mount
 from ask.manifest import Manifest, ResolvedManifest, load
@@ -51,7 +59,30 @@ def test_load_reads_bind_mounts_from_toml(
     manifest = load(manifest_path)
 
     # then each path is read, with "~" expanded against the home directory
-    assert manifest == Manifest(bind_mounts=[tmp_path / "foo", Path("/abs/path")])
+    assert manifest == Manifest(
+        bind_mounts=[
+            BindMount(source=tmp_path / "foo"),
+            BindMount(source=Path("/abs/path")),
+        ]
+    )
+
+
+def test_load_reads_bind_mount_tables_from_toml(tmp_path: Path) -> None:
+    # given a manifest file declaring a bind mount table
+    manifest_path = _manifest_file(
+        tmp_path,
+        'bind_mounts = [{ source = "/srv/data", target = "/data", readonly = true }]\n',
+    )
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then the table is read
+    assert manifest == Manifest(
+        bind_mounts=[
+            BindMount(source=Path("/srv/data"), target=Path("/data"), readonly=True)
+        ]
+    )
 
 
 def test_load_reads_services_from_toml(tmp_path: Path) -> None:
@@ -433,26 +464,32 @@ def test_layer_names_orders_layers_by_order_keeping_declaration_order_for_ties()
 
 def test_bind_mounts_applies_layers_before_the_project() -> None:
     # given a manifest with its own bind mount, and a flavour layer with another
-    manifest = Manifest(bind_mounts=[Path("/project/mount")])
+    manifest = Manifest(bind_mounts=[BindMount(source=Path("/project/mount"))])
     resolved = _resolved(
-        {"python": Layer(bind_mounts=[Path("/layer/mount")])}, manifest
+        {"python": Layer(bind_mounts=[BindMount(source=Path("/layer/mount"))])},
+        manifest,
     )
 
     # when resolving the full set of bind mounts
     mounts = resolved.bind_mounts
 
     # then the layer-level mounts come first, followed by the project-level ones
-    assert mounts == [Path("/layer/mount"), Path("/project/mount")]
+    assert mounts == [
+        BindMount(source=Path("/layer/mount")),
+        BindMount(source=Path("/project/mount")),
+    ]
 
 
 def test_bind_mounts_merges_duplicates() -> None:
     # given a manifest and two layers all mounting the same path, and one layer
     # mounting another path as well
-    manifest = Manifest(bind_mounts=[Path("/shared")])
+    shared = BindMount(source=Path("/shared"))
+    base = BindMount(source=Path("/base"))
+    manifest = Manifest(bind_mounts=[shared])
     resolved = _resolved(
         {
-            "base": Layer(bind_mounts=[Path("/shared"), Path("/base")]),
-            "python": Layer(bind_mounts=[Path("/shared")]),
+            "base": Layer(bind_mounts=[shared, base]),
+            "python": Layer(bind_mounts=[shared]),
         },
         manifest,
     )
@@ -461,7 +498,7 @@ def test_bind_mounts_merges_duplicates() -> None:
     mounts = resolved.bind_mounts
 
     # then each path is mounted once, at its first position
-    assert mounts == [Path("/shared"), Path("/base")]
+    assert mounts == [shared, base]
 
 
 def test_bind_mounts_leaves_out_layers_that_are_not_applied(tmp_path: Path) -> None:
@@ -469,9 +506,9 @@ def test_bind_mounts_leaves_out_layers_that_are_not_applied(tmp_path: Path) -> N
     # project doesn't contain, both mounting a path
     resolved = _resolved(
         {
-            "base": Layer(bind_mounts=[Path("/base")]),
+            "base": Layer(bind_mounts=[BindMount(source=Path("/base"))]),
             "python": Layer(
-                bind_mounts=[Path("/python")],
+                bind_mounts=[BindMount(source=Path("/python"))],
                 when=LayerWhen(files=["pyproject.toml"]),
             ),
         },
@@ -482,7 +519,69 @@ def test_bind_mounts_leaves_out_layers_that_are_not_applied(tmp_path: Path) -> N
     mounts = resolved.bind_mounts
 
     # then only the applied layer's path is mounted
-    assert mounts == [Path("/base")]
+    assert mounts == [BindMount(source=Path("/base"))]
+
+
+def test_bind_mounts_for_mounts_a_path_at_the_same_path(tmp_path: Path) -> None:
+    # given a manifest bind mounting a path without a target
+    manifest = Manifest(bind_mounts=[BindMount(source=tmp_path)])
+    resolved = _resolved({}, manifest)
+
+    # when resolving the mounts for the container user
+    mounts = resolved.bind_mounts_for(_user())
+
+    # then the path is mounted read-write at the same path in the container
+    assert mounts == [Mount(host_path=tmp_path, container_path=tmp_path)]
+
+
+def test_bind_mounts_for_expands_the_target_against_the_container_home(
+    tmp_path: Path,
+) -> None:
+    # given a read-only bind mount whose target is under "~"
+    key = tmp_path / "id_ask"
+    key.touch()
+    manifest = Manifest(
+        bind_mounts=[BindMount(source=key, target=Path("~/.ssh/id_rsa"), readonly=True)]
+    )
+    resolved = _resolved({}, manifest)
+
+    # when resolving the mounts for the container user
+    mounts = resolved.bind_mounts_for(_user())
+
+    # then the target is under the container user's home, mounted read-only
+    assert mounts == [
+        Mount(
+            host_path=key,
+            container_path=Path("/home/raniz/.ssh/id_rsa"),
+            readonly=True,
+        )
+    ]
+
+
+def test_bind_mounts_for_skips_optional_mounts_whose_source_is_missing(
+    tmp_path: Path,
+) -> None:
+    # given an optional and a required bind mount whose sources are missing,
+    # and an optional one whose source exists
+    optional_missing = tmp_path / "optional-missing"
+    required_missing = tmp_path / "required-missing"
+    manifest = Manifest(
+        bind_mounts=[
+            BindMount(source=optional_missing, required=False),
+            BindMount(source=required_missing),
+            BindMount(source=tmp_path, required=False),
+        ]
+    )
+    resolved = _resolved({}, manifest)
+
+    # when resolving the mounts for the container user
+    mounts = resolved.bind_mounts_for(_user())
+
+    # then only the optional mount with a missing source is left out
+    assert mounts == [
+        Mount(host_path=required_missing, container_path=required_missing),
+        Mount(host_path=tmp_path, container_path=tmp_path),
+    ]
 
 
 def test_packages_applies_layers_before_the_project() -> None:

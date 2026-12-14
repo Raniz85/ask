@@ -23,7 +23,7 @@ from ask.agent import AgentTable
 from ask.env import Env
 from ask.errors import AskError
 from ask.ide import IdeName
-from ask.incus import known_distributions
+from ask.incus import Mount, known_distributions
 from ask.problems import unknown_name
 from ask.schema import FORBID_UNKNOWN_KEYS
 from ask.shell import ShellOption
@@ -272,13 +272,63 @@ class ManagedFile:
     ] = None
 
 
+def _check_bind_mount_target(target: Path | None) -> Path | None:
+    if target is None or target.is_absolute() or target.parts[0] == "~":
+        return target
+    raise PydanticCustomError(
+        "relative_bind_mount_target", "target must be absolute or start with ~"
+    )
+
+
+def _bind_mount_table(value: object) -> object:
+    if isinstance(value, str | Path):
+        return {"source": value}
+    return value
+
+
+@dataclass(frozen=True)
+class BindMount:
+    __pydantic_config__ = FORBID_UNKNOWN_KEYS
+    source: Annotated[
+        HomePath,
+        Field(description="Host path to mount; `~` expands to the home directory."),
+    ]
+    target: Annotated[
+        Path | None,
+        AfterValidator(_check_bind_mount_target),
+        Field(
+            description="Container path to mount at, `null` for the source path; `~` expands to the container user's home directory."
+        ),
+    ] = None
+    readonly: Annotated[
+        StrictBool, Field(description="Mount read-only in the container.")
+    ] = False
+    required: Annotated[
+        StrictBool,
+        Field(
+            description="Fail when the source does not exist; when `false` a missing source is skipped."
+        ),
+    ] = True
+
+    def mount_for(self, user: ResolvedUser) -> Mount:
+        target = self.target or self.source
+        if target.parts[0] == "~":
+            target = Path(f"/home/{user.name}", *target.parts[1:])
+        return Mount(
+            host_path=self.source, container_path=target, readonly=self.readonly
+        )
+
+
+BindMounts = list[Annotated[BindMount, BeforeValidator(_bind_mount_table)]]
+
+
 @dataclass
 class Layer:
     __pydantic_config__ = FORBID_UNKNOWN_KEYS
     bind_mounts: Annotated[
-        list[HomePath],
+        BindMounts,
         Field(
-            description="Host paths to bind-mount into the container; `~` expands to the home directory."
+            description="Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory."
         ),
     ] = field(default_factory=list)
     packages: Annotated[
