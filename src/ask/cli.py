@@ -217,8 +217,16 @@ def _all_packages(
     tool_managers: list[tuple[Mise, list[Path]]],
 ) -> _Packages:
     user_shell = shell.resolve(config.resolve_user(resolved.flavor).shell)
+    # an entry repeating the login shell (allowed when its options match) adds
+    # nothing beyond the login shell itself
+    extra_shells = [
+        shell.resolve(entry.name)
+        for entry in resolved.flavor.shells
+        if entry.name != user_shell.name
+    ]
     package_modules: list[Module] = [
         cast(Module, user_shell),
+        *[cast(Module, extra_shell) for extra_shell in extra_shells],
         *[agent for agent in resolved.agents if isinstance(agent, Module)],
         *[ide for ide in resolved.ides if isinstance(ide, Module)],
     ]
@@ -240,6 +248,10 @@ def _all_mounts(resolved: manifest.ResolvedManifest) -> list[incus.Mount]:
     mounts = [incus.Mount(host_path=project, container_path=project)]
     mounts += resolved.bind_mounts_for(user)
     mounts += user_shell.mounts_for(user, resolved.flavor.shell.options)
+    for entry in resolved.flavor.shells:
+        if entry.name == user.shell:
+            continue
+        mounts += shell.resolve(entry.name).mounts_for(user, entry.options)
     mounts += resolved.agent_mounts(user)
     mounts += resolved.ide_mounts(user)
     return mounts
@@ -304,6 +316,13 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
         f"{key}: {_bool(value)}" for key, value in flavor.shell.options.items()
     )
     console.print(f"shell: {flavor.shell.name} (options: {shell_options or '(none)'})")
+    for extra_shell in flavor.shells:
+        extra_options = ", ".join(
+            f"{key}: {_bool(value)}" for key, value in extra_shell.options.items()
+        )
+        console.print(
+            f"extra shell: {extra_shell.name} (options: {extra_options or '(none)'})"
+        )
     console.print(
         f"user: {user.name} (uid: {user.uid}, gid: {user.gid}, "
         f"group: {user.group_name}, shell: {user.shell}, "

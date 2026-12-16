@@ -44,14 +44,15 @@ or — if none matches — the one marked `default = true`.
 
 <!-- ask:gen:flavor -->
 
-| Key            | Type           | Required | Description                                                                                                    |
-| -------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| `distribution` | string         | yes      | The Linux distribution the container is created from.                                                          |
-| `default`      | boolean        | no       | Use this flavour when no other flavour's `when.path` matches. Defaults to `false`.                             |
-| `when`         | table          | no       | When this flavour applies, by matching the project path.                                                       |
-| `shell`        | table          | no       | The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`). |
-| `user`         | table          | no       | The container user; mirrors the calling user by default.                                                       |
-| `layers`       | table of table | no       | Named layers applied bottom-up; the `base` layer always applies and cannot have conditions.                    |
+| Key            | Type           | Required | Description                                                                                                                              |
+| -------------- | -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `distribution` | string         | yes      | The Linux distribution the container is created from.                                                                                    |
+| `default`      | boolean        | no       | Use this flavour when no other flavour's `when.path` matches. Defaults to `false`.                                                       |
+| `when`         | table          | no       | When this flavour applies, by matching the project path.                                                                                 |
+| `shell`        | table          | no       | The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`).                           |
+| `shells`       | list           | no       | Additional shells to install without changing the login shell; each entry is a name string or a table with `name` and per-shell options. |
+| `user`         | table          | no       | The container user; mirrors the calling user by default.                                                                                 |
+| `layers`       | table of table | no       | Named layers applied bottom-up; the `base` layer always applies and cannot have conditions.                                              |
 
 Known distributions: `arch`, `debian`.
 
@@ -167,12 +168,12 @@ initial_copy = "~/dotfiles-seed"
 
 _Volume tables (`[[volumes]]` in ask.toml or `[[layers.<layer>.volumes]]` in a flavour):_
 
-| Key            | Type    | Required | Description                                                                                                                                                               |
-| -------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`         | string  | yes      | Volume name; a `global` volume uses this name as-is, a local one is prefixed with the ask's name.                                                                         |
-| `target`       | string  | yes      | Container path to mount the volume at; `~` expands to the container user's home directory.                                                                                |
-| `global`       | boolean | no       | Share the volume between asks; `false` makes it specific to this ask. Defaults to `false`.                                                                                |
-| `initial_copy` | boolean | no       | Seed the volume with Incus' initial content when it is first created. Only passed to Incus when `true`, for compatibility with older Incus versions. Defaults to `false`. |
+| Key            | Type    | Required | Description                                                                                                                                                                                           |
+| -------------- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string  | yes      | Volume name; a `global` volume uses this name as-is, a local one is prefixed with the ask's name.                                                                                                     |
+| `target`       | string  | yes      | Container path to mount the volume at; `~` expands to the container user's home directory.                                                                                                            |
+| `global`       | boolean | no       | Share the volume between asks; `false` makes it specific to this ask. Defaults to `false`.                                                                                                            |
+| `initial_copy` | boolean | no       | Seed the volume with whatever is inside the container at the mount path when it is first created. Only passed to Incus when `true`, for compatibility with older Incus versions. Defaults to `false`. |
 
 <!-- /ask:gen -->
 

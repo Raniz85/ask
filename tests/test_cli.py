@@ -1881,6 +1881,139 @@ def test_converge_mounts_the_shell_files_enabled_by_its_options(
     )
 
 
+def test_converge_installs_additional_shells_packages(tmp_path: Path) -> None:
+    # given a project directory with no packages of its own, and a config
+    # declaring zsh as the login shell plus fish and ksh as additional shells
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + 'shell = "zsh"\nshells = ["fish", "ksh"]\n')
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the additional shells' packages are installed alongside the login
+    # shell's own package, without changing the user's shell
+    provisioner_cls.return_value.provision_packages.assert_called_once_with(
+        "arch", ["zsh", "fish", "ksh"]
+    )
+
+
+def test_converge_mounts_the_additional_shells_files(tmp_path: Path) -> None:
+    # given a project directory, a config declaring zsh as the login shell and
+    # fish as an additional shell with its functions directory enabled, and a
+    # user and host home directory
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR + 'shell = "zsh"\n'
+        "[[shells]]\n"
+        'name = "fish"\n'
+        "functions = true\n"
+        '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.Path.home", return_value=home_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner"),
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then the login shell's rc file and the additional shell's enabled files
+    # are mounted read-only, from the host home to the container user's home
+    container.converge.assert_called_once_with(
+        [
+            Mount(host_path=project_dir, container_path=project_dir),
+            Mount(
+                host_path=home_dir / ".zshrc",
+                container_path=Path("/home/raniz/.zshrc"),
+                readonly=True,
+            ),
+            Mount(
+                host_path=home_dir / ".config/fish/config.fish",
+                container_path=Path("/home/raniz/.config/fish/config.fish"),
+                readonly=True,
+            ),
+            Mount(
+                host_path=home_dir / ".config/fish/functions",
+                container_path=Path("/home/raniz/.config/fish/functions"),
+                readonly=True,
+            ),
+        ]
+    )
+
+
+def test_converge_does_not_duplicate_a_shells_entry_matching_the_login_shell(
+    tmp_path: Path,
+) -> None:
+    # given a project directory, a config declaring zsh as the login shell and
+    # again in shells with the same default options, and a user and host home
+    # directory
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + 'shell = "zsh"\nshells = ["zsh"]\n'
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+
+    # when converging from within that project directory
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.Path.home", return_value=home_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+
+        converge()
+
+    # then zsh's package is installed once, and its rc file mounted once
+    provisioner_cls.return_value.provision_packages.assert_called_once_with(
+        "arch", ["zsh"]
+    )
+    container.converge.assert_called_once_with(
+        [
+            Mount(host_path=project_dir, container_path=project_dir),
+            Mount(
+                host_path=home_dir / ".zshrc",
+                container_path=Path("/home/raniz/.zshrc"),
+                readonly=True,
+            ),
+        ]
+    )
+
+
 def test_converge_installs_declared_agent_packages(tmp_path: Path) -> None:
     # given a project directory using a layer that declares the claude agent
     project_dir = tmp_path / "my-project"
@@ -4870,6 +5003,7 @@ def _dump_in_project(
     capsys: pytest.CaptureFixture[str],
     manifest: str = "",
     layer: str = "",
+    flavor: str = "",
 ) -> str:
     project_dir = tmp_path / "my-project"
     project_dir.mkdir(exist_ok=True)
@@ -4878,7 +5012,8 @@ def _dump_in_project(
     flavors_dir.mkdir(exist_ok=True)
     (flavors_dir / "arch.toml").write_text(
         'distribution = "arch"\ndefault = true\n'
-        '[user]\nname = "raniz"\nuid = 1000\n'
+        + flavor
+        + '[user]\nname = "raniz"\nuid = 1000\n'
         "[layers.base]\n" + layer
     )
     with (
@@ -4965,6 +5100,25 @@ def test_dump_prints_the_full_resolved_configuration(
     assert f"{Path.home()}/.claude/CLAUDE.md -> /home/raniz/.claude/CLAUDE.md" in out
     # claude does not support extensions, so the row is hidden
     assert "extensions:" not in out
+
+
+def test_dump_prints_the_additional_shells(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "500")
+    # given a flavour declaring zsh as the login shell and fish, with one
+    # option, as an additional shell
+    out = _dump_in_project(
+        tmp_path,
+        capsys,
+        flavor='shell = "zsh"\n[[shells]]\nname = "fish"\nconfig = true\n',
+    )
+
+    # then the login shell and the additional shell are both shown with their
+    # options, and the additional shell's package is among the packages
+    assert "shell: zsh (options: (none))" in out
+    assert "extra shell: fish (options: config: true)" in out
+    assert "official: zsh, fish" in out
 
 
 def test_dump_resolves_removals_and_merged_agent_configuration(

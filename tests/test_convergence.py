@@ -45,6 +45,7 @@ def test_effective_configuration_contains_everything_that_converge_uses(
         "flavor": {
             "distribution": "arch",
             "shell": {"name": "zsh", "options": {}},
+            "shells": [],
             "user": {
                 "name": "raniz",
                 "uid": 1000,
@@ -87,6 +88,36 @@ def test_effective_configuration_contains_everything_that_converge_uses(
         "tool_manager_configs": {},
         "taskfiles": {},
     }
+
+
+def test_effective_configuration_changes_with_additional_shells(
+    tmp_path: Path,
+) -> None:
+    # given flavours that differ only in their additional shells
+    def flavor(shells: list[ShellOption]) -> Flavor:
+        return Flavor(distribution="arch", shell=ShellOption(name="zsh"), shells=shells)
+
+    # when building the effective configuration for both
+    configurations = (
+        effective_configuration(
+            ResolvedManifest(Manifest(), flavor([]), "test", tmp_path)
+        ),
+        effective_configuration(
+            ResolvedManifest(
+                Manifest(),
+                flavor([ShellOption(name="fish", options={"config": True})]),
+                "test",
+                tmp_path,
+            )
+        ),
+    )
+
+    # then they differ, as the additional shells are installed and their
+    # dotfiles mounted on the instance
+    assert configurations[0] != configurations[1]
+    assert json.loads(configurations[1])["flavor"]["shells"] == [
+        {"name": "fish", "options": {"config": True}}
+    ]
 
 
 def test_effective_configuration_ignores_layers_that_do_not_apply(

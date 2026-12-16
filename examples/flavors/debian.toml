@@ -16,13 +16,32 @@ zshrc = true
 zprofile = false
 zshenv = false
 
-# Available options per shell (defaults shown)
-# bash:   bashrc = true, bash_profile = false, profile = false
-# zsh:    zshrc = true, zprofile = false, zshenv = false
-# fish:   config = true, functions = false, conf_d = false
-# ksh:    kshrc = true, profile = false
-# elvish: rc = true, lib = false
-# tcsh:   tcshrc = true, login = false
+[[shells]]
+name = "bash"
+bashrc = true
+bash_profile = true
+profile = true
+
+[[shells]]
+name = "fish"
+config = true
+functions = true
+conf_d = true
+
+[[shells]]
+name = "elvish"
+rc = true
+lib = true
+
+[[shells]]
+name = "ksh"
+kshrc = true
+profile = true
+
+[[shells]]
+name = "tcsh"
+tcshrc = true
+login = true
 
 # Optional user definition, mirrors the calling user if unset
 [user]

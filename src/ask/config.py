@@ -18,6 +18,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
     ValidationError,
+    ValidationInfo,
     model_validator,
 )
 from pydantic_core import ErrorDetails, PydanticCustomError
@@ -153,6 +154,30 @@ def _flatten_options(value: object) -> object:
     raise PydanticCustomError(
         "string_or_table", "Input should be a valid string or table"
     )
+
+
+def _check_shells(shells: list[ShellOption], info: ValidationInfo) -> list[ShellOption]:
+    login_shell = info.data.get("shell")
+    seen: set[str] = set()
+    for entry in shells:
+        if entry.name in seen:
+            raise PydanticCustomError(
+                "duplicate_shell",
+                "{name} is listed more than once in shells",
+                {"name": repr(entry.name)},
+            )
+        seen.add(entry.name)
+        if (
+            login_shell is not None
+            and entry.name == login_shell.name
+            and entry.options != login_shell.options
+        ):
+            raise PydanticCustomError(
+                "conflicting_shell_options",
+                "{name} is already the login shell with different options",
+                {"name": repr(entry.name)},
+            )
+    return shells
 
 
 HomePath = Annotated[Path, AfterValidator(Path.expanduser)]
@@ -544,6 +569,13 @@ class Flavor:
             description="The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`)."
         ),
     ] = field(default_factory=lambda: ShellOption(name="bash"))
+    shells: Annotated[
+        list[Annotated[ShellOption, BeforeValidator(_flatten_options)]],
+        AfterValidator(_check_shells),
+        Field(
+            description="Additional shells to install without changing the login shell; each entry is a name string or a table with `name` and per-shell options. An entry repeating the login shell must set the same options."
+        ),
+    ] = field(default_factory=list)
     user: Annotated[
         User,
         Field(description="The container user; mirrors the calling user by default."),
@@ -633,7 +665,10 @@ def _is_hidden(location: tuple[str | int, ...], index: int) -> bool:
     parent = location[index - 1] if index > 0 else None
     grandparent = location[index - 2] if index > 1 else None
     return (
-        (part == _OPTIONS and (parent == "shell" or grandparent == agent.ENTRIES))
+        (
+            part == _OPTIONS
+            and (parent == "shell" or grandparent in (agent.ENTRIES, "shells"))
+        )
         or (part == agent.ENTRIES and parent == "agents")
         or part == "[key]"
     )

@@ -317,6 +317,96 @@ def test_load_reads_the_flavor_shell_options(tmp_path: Path) -> None:
     )
 
 
+def test_load_defaults_to_no_additional_shells(tmp_path: Path) -> None:
+    # given a flavour declaring no additional shells
+    flavors_dir = _flavor_file(tmp_path, 'distribution = "arch"\n')
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the additional shells list is empty
+    assert config.flavors["arch"].shells == []
+
+
+def test_load_reads_additional_shells_as_names(tmp_path: Path) -> None:
+    # given a flavour declaring additional shells by name
+    flavors_dir = _flavor_file(
+        tmp_path,
+        'distribution = "arch"\nshell = "zsh"\nshells = ["fish", "ksh"]\n',
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then each additional shell is read with default options
+    assert config.flavors["arch"].shells == [
+        ShellOption(name="fish", options={}),
+        ShellOption(name="ksh", options={}),
+    ]
+
+
+def test_load_allows_an_additional_shell_matching_the_login_shell_by_name(
+    tmp_path: Path,
+) -> None:
+    # given a flavour listing its login shell among the additional shells by
+    # name, so with the same default options
+    flavors_dir = _flavor_file(
+        tmp_path, 'distribution = "arch"\nshell = "zsh"\nshells = ["zsh"]\n'
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then both are read
+    assert config.flavors["arch"].shell == ShellOption(name="zsh", options={})
+    assert config.flavors["arch"].shells == [ShellOption(name="zsh", options={})]
+
+
+def test_load_allows_an_additional_shell_matching_the_login_shell_with_the_same_options(
+    tmp_path: Path,
+) -> None:
+    # given a flavour whose login shell and additional shell name the same
+    # shell with the same options
+    flavors_dir = _flavor_file(
+        tmp_path,
+        'distribution = "arch"\n'
+        '[shell]\nname = "zsh"\nzshrc = true\n'
+        "[[shells]]\n"
+        'name = "zsh"\nzshrc = true\n',
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then both are read with those options
+    assert config.flavors["arch"].shell == ShellOption(
+        name="zsh", options={"zshrc": True}
+    )
+    assert config.flavors["arch"].shells == [
+        ShellOption(name="zsh", options={"zshrc": True})
+    ]
+
+
+def test_load_reads_additional_shell_tables_with_options(tmp_path: Path) -> None:
+    # given a flavour declaring an additional shell as a table with file options
+    flavors_dir = _flavor_file(
+        tmp_path,
+        'distribution = "arch"\n'
+        "[[shells]]\n"
+        'name = "fish"\n'
+        "config = true\n"
+        "functions = true\n",
+    )
+
+    # when loading the config
+    config = load(flavors_dir)
+
+    # then the shell name and its file options are read
+    assert config.flavors["arch"].shells == [
+        ShellOption(name="fish", options={"config": True, "functions": True})
+    ]
+
+
 def test_load_reads_the_flavor_user(tmp_path: Path) -> None:
     # given a flavour declaring a user with a group and extra groups
     flavors_dir = _flavor_file(

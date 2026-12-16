@@ -373,3 +373,93 @@ def test_loading_a_config_with_an_unknown_shell_does_not_check_its_options(
     assert problems == [
         "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
     ]
+
+
+def test_loading_a_config_rejects_an_unknown_additional_shell(
+    tmp_path: Path,
+) -> None:
+    # given a flavour listing a shell ask doesn't support in shells
+    toml = 'shells = ["foosh"]\n'
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the shell is reported at its entry's path, with the known ones
+    assert problems == [
+        "shells.0.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
+    ]
+
+
+def test_loading_a_config_rejects_an_option_the_additional_shell_does_not_have(
+    tmp_path: Path,
+) -> None:
+    # given a flavour enabling a bash option for fish in shells
+    toml = '[[shells]]\nname = "fish"\nbashrc = true\n'
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the option is reported at the entry's path, with fish's options
+    assert problems == [
+        "shells.0: unknown option 'bashrc' for fish (known: conf_d, config, functions)"
+    ]
+
+
+def test_loading_a_config_rejects_a_non_string_non_table_additional_shell(
+    tmp_path: Path,
+) -> None:
+    # given a flavour listing a number as an additional shell
+    toml = "shells = [1]\n"
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the entry is reported by its path
+    assert problems == ["shells.0: Input should be a valid string or table"]
+
+
+def test_loading_a_config_rejects_an_additional_shell_with_other_options_than_the_login_shell(
+    tmp_path: Path,
+) -> None:
+    # given a flavour listing its own login shell among the additional shells,
+    # but with different options
+    toml = 'shell = "zsh"\n[[shells]]\nname = "zsh"\nzshrc = true\n'
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the conflict is reported
+    assert problems == [
+        "shells: 'zsh' is already the login shell with different options"
+    ]
+
+
+def test_loading_a_config_rejects_an_additional_shell_table_with_other_options_than_the_login_shell(
+    tmp_path: Path,
+) -> None:
+    # given a flavour whose login shell table and additional shell table name
+    # the same shell but enable different files
+    toml = (
+        '[shell]\nname = "zsh"\nzshrc = true\n[[shells]]\nname = "zsh"\nzshrc = false\n'
+    )
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the conflict is reported
+    assert problems == [
+        "shells: 'zsh' is already the login shell with different options"
+    ]
+
+
+def test_loading_a_config_rejects_an_additional_shell_listed_twice(
+    tmp_path: Path,
+) -> None:
+    # given a flavour listing the same additional shell twice
+    toml = 'shells = ["fish", "fish"]\n'
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the duplicate is reported
+    assert problems == ["shells: 'fish' is listed more than once in shells"]

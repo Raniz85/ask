@@ -57,6 +57,7 @@ def effective_configuration(resolved: ResolvedManifest) -> str:
         "flavor": {
             "distribution": flavor.distribution,
             "shell": _dump(ShellOption, flavor.shell),
+            "shells": [_dump(ShellOption, entry) for entry in flavor.shells],
             "user": _dump(User, flavor.user),
         },
         "layers": [_layer(name, flavor.layers[name]) for name in resolved.layer_names],
