@@ -44,15 +44,15 @@ or — if none matches — the one marked `default = true`.
 
 <!-- ask:gen:flavor -->
 
-| Key            | Type           | Required | Description                                                                                                                              |
-| -------------- | -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `distribution` | string         | yes      | The Linux distribution the container is created from.                                                                                    |
-| `default`      | boolean        | no       | Use this flavour when no other flavour's `when.path` matches. Defaults to `false`.                                                       |
-| `when`         | table          | no       | When this flavour applies, by matching the project path.                                                                                 |
-| `shell`        | table          | no       | The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`).                           |
-| `shells`       | list           | no       | Additional shells to install without changing the login shell; each entry is a name string or a table with `name` and per-shell options. |
-| `user`         | table          | no       | The container user; mirrors the calling user by default.                                                                                 |
-| `layers`       | table of table | no       | Named layers applied bottom-up; the `base` layer always applies and cannot have conditions.                                              |
+| Key            | Type           | Required | Description                                                                                                                                                                                            |
+| -------------- | -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `distribution` | string         | yes      | The Linux distribution the container is created from.                                                                                                                                                  |
+| `default`      | boolean        | no       | Use this flavour when no other flavour's `when.path` matches. Defaults to `false`.                                                                                                                     |
+| `when`         | table          | no       | When this flavour applies, by matching the project path.                                                                                                                                               |
+| `shell`        | table          | no       | The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`).                                                                                         |
+| `shells`       | list           | no       | Additional shells to install without changing the login shell; each entry is a name string or a table with `name` and per-shell options. An entry repeating the login shell must set the same options. |
+| `user`         | table          | no       | The container user; mirrors the calling user by default.                                                                                                                                               |
+| `layers`       | table of table | no       | Named layers applied bottom-up; the `base` layer always applies and cannot have conditions.                                                                                                            |
 
 Known distributions: `arch`, `debian`.
 
