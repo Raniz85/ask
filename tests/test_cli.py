@@ -4233,7 +4233,7 @@ def test_agent_raises_a_clear_error_when_a_configured_agent_is_not_installed(
     config_path = _flavor_path(tmp_path)
     config_path.write_text(
         _FLAVOR
-        + "[layers.base]\nagents = { claude = true }\n[user]\nname = \"raniz\"\nuid = 1000\n"
+        + '[layers.base]\nagents = { claude = true }\n[user]\nname = "raniz"\nuid = 1000\n'
     )
 
     # when launching the agent

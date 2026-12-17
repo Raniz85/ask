@@ -7,6 +7,11 @@ on:
     branches:
       - "workflow-*"
   workflow_dispatch:
+    inputs:
+      use_release_environment:
+        description: "Attach the Release environment (signing secrets available)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ jobs:
     name: Build ${{ matrix.distro }} (${{ matrix.arch.name }})
     runs-on: ${{ matrix.arch.runner }}
     timeout-minutes: 20
-    environment: ${{ github.event_name == 'release' && 'Release' || '' }}
+    environment: ${{ (github.event_name == 'release' || inputs.use_release_environment) && 'Release' || '' }}
     env:
       # secrets context is not allowed in step-level if expressions
       SIGN_PACKAGES: ${{ secrets.GPG_PRIVATE_KEY != '' }}

@@ -6,3 +6,4 @@ packages = [
 
 [scripts]
 check = "just check"
+format = "just format"
