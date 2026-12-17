@@ -334,6 +334,13 @@ class Container:
             text=True,
         )
 
+    def is_installed(self, binary: str) -> bool:
+        # `command -v` resolves through the container's PATH, which includes
+        # tool-manager shim directories, so it matches how the binary would
+        # be found when executed
+        result = self.run_command(["sh", "-c", f"command -v {shlex.quote(binary)}"])
+        return result.returncode == 0
+
     def start_user_manager(self, uid: int) -> None:
         _incus(
             [

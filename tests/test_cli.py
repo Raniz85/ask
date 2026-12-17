@@ -4221,6 +4221,103 @@ def test_agent_treats_a_dash_prefixed_name_as_an_argument_to_the_default_agent(
     )
 
 
+def test_agent_raises_a_clear_error_when_a_configured_agent_is_not_installed(
+    tmp_path: Path,
+) -> None:
+    # given a project directory with a running container where a configured
+    # agent's binary is not installed, and a config declaring a user and the
+    # agent in a layer
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + "[layers.base]\nagents = { claude = true }\n[user]\nname = \"raniz\"\nuid = 1000\n"
+    )
+
+    # when launching the agent
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        pytest.raises(AgentError) as error,
+    ):
+        container = container_cls.return_value
+        container.is_installed.return_value = False
+
+        agent("claude")
+
+    # then the error names the agent and points at converging to install it,
+    # and the agent is never executed
+    assert str(error.value) == (
+        "Agent 'claude' is not installed in the ask. "
+        "Converge the ask to install it: `ask converge`."
+    )
+    container.is_installed.assert_called_once_with("claude")
+    container.exec_command.assert_not_called()
+
+
+def test_agent_raises_a_clear_error_when_the_agent_is_not_configured(
+    tmp_path: Path,
+) -> None:
+    # given a project directory with a running container where the agent's
+    # binary is not installed, and a config that does not enable the agent
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when launching the agent
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        pytest.raises(AgentError) as error,
+    ):
+        container = container_cls.return_value
+        container.is_installed.return_value = False
+
+        agent("claude")
+
+    # then the error says the agent is not enabled in the flavour layers
+    # rather than suggesting that converging will install it
+    assert str(error.value) == (
+        "Agent 'claude' is not enabled in the flavour layers that apply to this project."
+    )
+    container.is_installed.assert_called_once_with("claude")
+    container.exec_command.assert_not_called()
+
+
+def test_agent_runs_when_the_agent_is_installed(tmp_path: Path) -> None:
+    # given a project directory with a running container where the agent's
+    # binary is installed, and a config declaring a user
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when launching the agent
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        pytest.raises(SystemExit),
+    ):
+        container = container_cls.return_value
+        container.is_installed.return_value = True
+        container.exec_command.return_value = 0
+
+        agent("claude")
+
+    # then the agent is executed
+    container.exec_command.assert_called_once_with(
+        1000, 1000, project_dir, ["claude"], env=_USER_ENV
+    )
+
+
 @pytest.mark.parametrize(
     "command", [lambda: enter(), lambda: exec("true")], ids=["enter", "exec"]
 )

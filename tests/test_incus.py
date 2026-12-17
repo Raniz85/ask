@@ -1208,6 +1208,51 @@ def test_run_command_does_not_raise_on_a_non_zero_exit() -> None:
     assert result.returncode == 1
 
 
+def test_is_installed_checks_the_binary_on_the_containers_path() -> None:
+    # given a container's PATH check that succeeds
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="/usr/bin/claude\n", stderr=""
+        )
+
+        # when checking whether a binary is installed
+        installed = container.is_installed("claude")
+
+    # then the check runs `command -v` inside the container without stdin
+    assert installed is True
+    run.assert_called_once_with(
+        [
+            "incus",
+            "exec",
+            "my-project",
+            "--disable-stdin",
+            "--",
+            "sh",
+            "-c",
+            "command -v claude",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_is_installed_reports_a_missing_binary() -> None:
+    # given a container where the binary is not on PATH
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr=""
+        )
+
+        # when checking whether the binary is installed
+        installed = container.is_installed("claude")
+
+    # then it reports the binary as missing
+    assert installed is False
+
+
 def test_incus_commands_report_a_missing_incus_binary() -> None:
     # given a system without the incus command
     container = Container("my-project")

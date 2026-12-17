@@ -742,6 +742,7 @@ def agent(
         gui,
         create_missing,
         converge_changed,
+        required_binary=resolved_agent.binary,
     )
 
 
@@ -1065,11 +1066,22 @@ def _exec_in_container(
     gui: bool,
     create_missing: bool,
     converge_changed: bool | None,
+    required_binary: str | None = None,
 ) -> None:
     user = config.resolve_user(resolved.flavor)
     container = _converged_container(
         project_dir, resolved, create_missing, converge_changed
     )
+    if required_binary is not None and not container.is_installed(required_binary):
+        if required_binary in resolved.agent_names:
+            raise agents.AgentError(
+                f"Agent {required_binary!r} is not installed in the ask. "
+                "Converge the ask to install it: `ask converge`."
+            )
+        raise agents.AgentError(
+            f"Agent {required_binary!r} is not enabled in the flavour layers "
+            "that apply to this project."
+        )
     _record_invocation(container)
     user_env = _start_user_session(container, user)
     with gui_support.session(container, user, enabled=gui) as gui_env:
