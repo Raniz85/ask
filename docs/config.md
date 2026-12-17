@@ -5,6 +5,16 @@ The configuration for an ask is a combination of two files:
 1. The ask manifest
 2. A flavour
 
+## Editor schema
+
+`docs/config.schema.json` covers both `ask.toml` and individual flavour files.
+It is generated from the configuration models by `just docs`. Ask TOML files can
+reference it with Taplo's schema directive:
+
+```toml
+#:schema https://raw.githubusercontent.com/raniz85/ask/main/docs/config.schema.json
+```
+
 ## Ask manifest
 
 The ask manifest lives in the project and details project-specific configuration such as required tooling and scripts.

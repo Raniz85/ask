@@ -1,29 +1,33 @@
-"""Generate the configuration reference in docs/config.md and docs/commands.md.
+"""Generate the configuration reference and JSON Schema for Ask's TOML files.
 
 The docs carry hand-written prose around
 `<!-- ask:gen:<name> -->` markers; the content inside each marker is
 generated from the pydantic schemas of the configuration dataclasses
 and the cyclopts app's registered commands.
-Run `just docs` after changing a configuration struct or CLI signature.
+Run `just docs` after changing a configuration struct, CLI signature, or schema.
 """
 
 import importlib
 import inspect
+import json
 import re
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from pydantic import TypeAdapter
 
 # ask.agent and ask.ide are shadowed by the CLI commands in ask/__init__.py
 agent = importlib.import_module("ask.agent")
 ide = importlib.import_module("ask.ide")
+shell = importlib.import_module("ask.shell")
 tool_manager = importlib.import_module("ask.tool_manager")
 tool_runner = importlib.import_module("ask.tool_runner")
 from ask import app
-from ask.config import ALLOWED_SERVICE_STATES, Config
+from ask.config import ALLOWED_SERVICE_STATES, Config, Flavor
 from ask.incus import known_distributions
 from ask.manifest import Manifest
+from ask.schema import SCHEMA_URL
 
 _BEGIN = "<!-- ask:gen:{name} -->"
 _MARK_RE = re.compile(
@@ -160,6 +164,151 @@ def _agent_options() -> list[str]:
     ]
 
 
+def _merge_defs(*schemas: dict) -> dict:
+    defs: dict[str, dict] = {}
+    for schema in schemas:
+        for name, definition in schema.get("$defs", {}).items():
+            if name in defs and defs[name] != definition:
+                raise ValueError(f"conflicting definitions for {name}")
+            defs[name] = definition
+    return defs
+
+
+def _toml_bind_mounts(schema: dict) -> None:
+    """Describe the string shorthand accepted before BindMount validation."""
+    schema["properties"]["bind_mounts"]["items"] = {
+        "anyOf": [
+            {"type": "string"},
+            {"$ref": "#/$defs/BindMount"},
+        ]
+    }
+
+
+def _toml_services(defs: dict) -> None:
+    """Describe the TOML services table rather than its normalized form."""
+    state = {"type": "string", "enum": sorted(ALLOWED_SERVICE_STATES)}
+    defs["Services"] = {
+        "title": "Services",
+        "description": "Systemd units to manage, with per-user units under `user`.",
+        "type": "object",
+        "properties": {
+            "user": {
+                "type": "object",
+                "additionalProperties": state,
+                "description": "Per-user units managed with `systemctl --user`.",
+            }
+        },
+        "additionalProperties": state,
+    }
+
+
+def _toml_shell_option(defs: dict) -> None:
+    """Describe string and flattened-table shell options."""
+    names = shell.known_names()
+    tables = []
+    for name in names:
+        properties = {"name": {"type": "string", "const": name}}
+        properties.update(
+            {
+                key: {"type": "boolean"}
+                for key in sorted(shell.resolve(name).option_keys())
+            }
+        )
+        tables.append(
+            {
+                "type": "object",
+                "properties": properties,
+                "required": ["name"],
+                "additionalProperties": False,
+            }
+        )
+    defs["ShellOption"] = {
+        "title": "ShellOption",
+        "description": "A shell name or a table with per-shell options.",
+        "anyOf": [{"type": "string", "enum": names}, *tables],
+    }
+
+
+def _toml_agent_table(defs: dict) -> None:
+    """Describe agent names and flattened settings in a TOML layer."""
+    table = defs["AgentTable"]
+    default = table["properties"]["default"]
+    for choice in default["anyOf"]:
+        if choice.get("type") == "string":
+            choice["enum"] = agent.known_names()
+    env = table["properties"]["env"]
+    extensions = defs["AgentSettings"]["properties"]["extensions"]
+    properties = {"default": default, "env": env}
+    for name in agent.known_names():
+        options = {
+            key: {"type": "boolean"}
+            for key in sorted(agent.resolve(name).option_keys())
+        }
+        settings = {
+            "type": "object",
+            "properties": {
+                "env": env,
+                "extensions": extensions,
+                **options,
+            },
+            "additionalProperties": False,
+        }
+        properties[name] = {"anyOf": [{"type": "boolean"}, settings]}
+    defs["AgentTable"] = {
+        "title": "AgentTable",
+        "description": "Agents to enable in the layer, plus shared defaults and environment.",
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
+
+
+def schema() -> dict:
+    """Generate a JSON Schema for manifest and flavour TOML input."""
+    manifest_schema = TypeAdapter(Manifest).json_schema()
+    flavor_schema = TypeAdapter(Flavor).json_schema()
+    defs = _merge_defs(manifest_schema, flavor_schema)
+
+    # Pydantic describes normalized Python values for BeforeValidator fields;
+    # editor schemas need the shapes accepted from TOML instead.
+    _toml_bind_mounts(manifest_schema)
+    _toml_bind_mounts(defs["Layer"])
+    _toml_services(defs)
+    _toml_shell_option(defs)
+    _toml_agent_table(defs)
+
+    manifest_schema["properties"]["tool_managers"]["items"]["enum"] = (
+        tool_manager.known_names()
+    )
+    manifest_schema["properties"]["tool_runners"]["items"]["enum"] = (
+        tool_runner.known_names()
+    )
+    flavor_schema["properties"]["distribution"]["enum"] = known_distributions()
+    defs["Layer"]["properties"]["ides"]["items"]["enum"] = ide.known_names()
+
+    manifest_schema.pop("$defs")
+    flavor_schema.pop("$defs")
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": SCHEMA_URL,
+        "title": "Ask configuration",
+        "description": "Project ask.toml manifests and individual flavour files.",
+        "oneOf": [
+            {"$ref": "#/$defs/Manifest"},
+            {"$ref": "#/$defs/Flavor"},
+        ],
+        "$defs": {
+            "Manifest": manifest_schema,
+            "Flavor": flavor_schema,
+            **defs,
+        },
+    }
+
+
+def _write_schema(path: Path) -> None:
+    path.write_text(json.dumps(schema(), indent=2) + "\n")
+
+
 def sections() -> dict[str, str]:
     """Render each generation marker's content, keyed by marker name."""
     flavor_schema = TypeAdapter(Config).json_schema()
@@ -270,7 +419,11 @@ def update(doc: str, generated: dict[str, str]) -> str:
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:] or ["docs/config.md", "docs/commands.md"]:
+    args = sys.argv[1:]
+    paths = args or ["docs/config.md", "docs/commands.md"]
+    if not args:
+        _write_schema(Path("docs/config.schema.json"))
+    for path in paths:
         generated = _cli_section() if path.endswith("commands.md") else sections()
         with open(path) as f:
             doc = f.read()

@@ -27,7 +27,7 @@ test:
 e2e:
     uv run pytest -m vm -v tests/vm
 
-# Regenerate docs/config.md and docs/commands.md from the configuration
-# structs and the CLI signatures
+# Regenerate docs/config.md, docs/commands.md, and docs/config.schema.json from
+# the configuration structs and the CLI signatures
 docs:
     uv run python -m ask.docgen

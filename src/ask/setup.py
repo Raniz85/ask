@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ask.errors import AskError
+from ask.schema import SCHEMA_HEADER
 
 # Large enough for rootless Podman inside the containers, which allocates
 # subordinate ranges per nested container.
@@ -15,7 +16,10 @@ SUBID_START = 100000
 SUBID_COUNT = 1_000_000
 SUBID_RANGE = f"{SUBID_START}-{SUBID_START + SUBID_COUNT - 1}"
 
-EXAMPLE_FLAVOR = """\
+EXAMPLE_FLAVOR = (
+    SCHEMA_HEADER
+    + "\n\n"
+    + """\
 # Example Ask flavour: the base container configuration for new projects.
 # Add more flavours as <name>.toml in this directory and select between them
 # with `default = true` or [when] path patterns.
@@ -42,6 +46,7 @@ packages = [
 # claude = true
 # codex = { auth = false, env = { RUST_LOG = "info" } }
 """
+)
 
 
 class SetupError(AskError):

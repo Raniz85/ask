@@ -1,0 +1,1102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/raniz85/ask/main/docs/config.schema.json",
+  "title": "Ask configuration",
+  "description": "Project ask.toml manifests and individual flavour files.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Manifest"
+    },
+    {
+      "$ref": "#/$defs/Flavor"
+    }
+  ],
+  "$defs": {
+    "Manifest": {
+      "additionalProperties": false,
+      "properties": {
+        "packages": {
+          "description": "Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "bind_mounts": {
+          "description": "Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/BindMount"
+              }
+            ]
+          },
+          "title": "Bind Mounts",
+          "type": "array"
+        },
+        "volumes": {
+          "description": "Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`.",
+          "items": {
+            "$ref": "#/$defs/Volume"
+          },
+          "title": "Volumes",
+          "type": "array"
+        },
+        "services": {
+          "$ref": "#/$defs/Services",
+          "description": "systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers."
+        },
+        "tool_managers": {
+          "description": "Tool managers to provision the project's tools with, e.g. `mise`.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "mise"
+            ]
+          },
+          "title": "Tool Managers",
+          "type": "array"
+        },
+        "tool_runners": {
+          "description": "Tool runners to resolve `ask run <name>` targets with; known runners are `just`, `make`, and `task`.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "just",
+              "make",
+              "task"
+            ]
+          },
+          "title": "Tool Runners",
+          "type": "array"
+        },
+        "scripts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.",
+          "title": "Scripts",
+          "type": "object"
+        },
+        "env": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ]
+          },
+          "description": "Environment variables to set; `false` unsets the variable instead.",
+          "title": "Env",
+          "type": "object"
+        },
+        "taskfiles": {
+          "description": "Extra pyinfra taskfiles to run last during converge; paths are relative to this file.",
+          "items": {
+            "format": "path",
+            "type": "string"
+          },
+          "title": "Taskfiles",
+          "type": "array"
+        },
+        "files": {
+          "description": "Files to write in the container; entries override flavour layers for the same path.",
+          "items": {
+            "$ref": "#/$defs/ManagedFile"
+          },
+          "title": "Files",
+          "type": "array"
+        }
+      },
+      "title": "Manifest",
+      "type": "object"
+    },
+    "Flavor": {
+      "additionalProperties": false,
+      "properties": {
+        "distribution": {
+          "description": "The Linux distribution the container is created from.",
+          "title": "Distribution",
+          "type": "string",
+          "enum": [
+            "arch",
+            "debian"
+          ]
+        },
+        "default": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use this flavour when no other flavour's `when.path` matches.",
+          "title": "Default"
+        },
+        "when": {
+          "$ref": "#/$defs/FlavorWhen",
+          "description": "When this flavour applies, by matching the project path."
+        },
+        "shell": {
+          "$ref": "#/$defs/ShellOption",
+          "description": "The shell to install; either a name string or a table with `name` and per-shell options (e.g. `zshrc = true`)."
+        },
+        "shells": {
+          "description": "Additional shells to install without changing the login shell; each entry is a name string or a table with `name` and per-shell options. An entry repeating the login shell must set the same options.",
+          "items": {
+            "$ref": "#/$defs/ShellOption"
+          },
+          "title": "Shells",
+          "type": "array"
+        },
+        "user": {
+          "$ref": "#/$defs/User",
+          "description": "The container user; mirrors the calling user by default."
+        },
+        "layers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Layer"
+          },
+          "description": "Named layers applied bottom-up; the `base` layer always applies and cannot have conditions.",
+          "title": "Layers",
+          "type": "object"
+        }
+      },
+      "required": [
+        "distribution"
+      ],
+      "title": "Flavor",
+      "type": "object"
+    },
+    "BindMount": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Host path to mount; `~` expands to the home directory.",
+          "format": "path",
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Container path to mount at, `null` for the source path; `~` expands to the container user's home directory.",
+          "title": "Target"
+        },
+        "readonly": {
+          "default": false,
+          "description": "Mount read-only in the container.",
+          "title": "Readonly",
+          "type": "boolean"
+        },
+        "required": {
+          "default": true,
+          "description": "Fail when the source does not exist; when `false` a missing source is skipped.",
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "BindMount",
+      "type": "object"
+    },
+    "ManagedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "Container path of the file to write; `~` expands to the home directory.",
+          "format": "path",
+          "title": "Path",
+          "type": "string"
+        },
+        "content": {
+          "description": "Content to write to the file.",
+          "title": "Content",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "maximum": 511,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Octal permission bits for the file, e.g. `0o600`. Defaults to the file's existing mode or the umask.",
+          "title": "Mode"
+        },
+        "user": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "User owning the file. Defaults to the container user for files under the user's home, otherwise to the file's existing owner or root.",
+          "title": "User"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Group owning the file. Defaults to the container user's group for files under the user's home, otherwise to the file's existing group or root.",
+          "title": "Group"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "title": "ManagedFile",
+      "type": "object"
+    },
+    "Services": {
+      "title": "Services",
+      "description": "Systemd units to manage, with per-user units under `user`.",
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "enabled",
+              "masked"
+            ]
+          },
+          "description": "Per-user units managed with `systemctl --user`."
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "disabled",
+          "enabled",
+          "masked"
+        ]
+      }
+    },
+    "Volume": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Volume name; a `global` volume uses this name as-is, a local one is prefixed with the ask's name.",
+          "title": "Name",
+          "type": "string"
+        },
+        "target": {
+          "description": "Container path to mount the volume at; `~` expands to the container user's home directory.",
+          "format": "path",
+          "title": "Target",
+          "type": "string"
+        },
+        "global": {
+          "default": false,
+          "description": "Share the volume between asks; `false` makes it specific to this ask.",
+          "title": "Global",
+          "type": "boolean"
+        },
+        "initial_copy": {
+          "default": false,
+          "description": "Seed the volume with whatever is inside the container at the mount path when it is first created. Only passed to Incus when `true`, for compatibility with older Incus versions.",
+          "title": "Initial Copy",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "target"
+      ],
+      "title": "Volume",
+      "type": "object"
+    },
+    "AgentSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Whether the agent is installed; `false` removes an agent enabled in a lower layer.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "Per-agent options, e.g. `auth = false` skips mounting the agent's credentials.",
+          "title": "Options",
+          "type": "object"
+        },
+        "extensions": {
+          "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Extensions",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ]
+          },
+          "description": "Environment variables for this agent; `false` unsets the variable.",
+          "title": "Env",
+          "type": "object"
+        }
+      },
+      "title": "AgentSettings",
+      "type": "object"
+    },
+    "AgentTable": {
+      "title": "AgentTable",
+      "description": "Agents to enable in the layer, plus shared defaults and environment.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "mistral-vibe",
+                "oh-my-pi",
+                "opencode",
+                "pi"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent launched by bare `ask agent`; defaults to the first enabled agent.",
+          "title": "Default"
+        },
+        "env": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ]
+          },
+          "description": "Environment variables shared by all agents in the layer.",
+          "title": "Env",
+          "type": "object"
+        },
+        "claude": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "claude_md": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "codex": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "agents_md": {
+                  "type": "boolean"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "mistral-vibe": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "agents_md": {
+                  "type": "boolean"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "oh-my-pi": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "agents_md": {
+                  "type": "boolean"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "opencode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "agents_md": {
+                  "type": "boolean"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "pi": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ]
+                  },
+                  "description": "Environment variables shared by all agents in the layer.",
+                  "title": "Env",
+                  "type": "object"
+                },
+                "extensions": {
+                  "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Extensions",
+                  "type": "array"
+                },
+                "auth": {
+                  "type": "boolean"
+                },
+                "config": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                },
+                "system_md": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "FlavorWhen": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "Projects whose absolute path matches one of these patterns use this flavour; `~` expands to the home directory. Matches the full path.",
+          "items": {
+            "format": "regex",
+            "type": "string"
+          },
+          "title": "Path",
+          "type": "array"
+        }
+      },
+      "title": "FlavorWhen",
+      "type": "object"
+    },
+    "Group": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Group name; `null` mirrors the user's default group (the user's own name).",
+          "title": "Name"
+        },
+        "gid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Group id; `null` mirrors the user's id.",
+          "title": "Gid"
+        }
+      },
+      "title": "Group",
+      "type": "object"
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "properties": {
+        "bind_mounts": {
+          "description": "Host paths to bind-mount into the container; either a path, mounted at the same path, or a bind mount table. `~` expands to the home directory.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/BindMount"
+              }
+            ]
+          },
+          "title": "Bind Mounts",
+          "type": "array"
+        },
+        "volumes": {
+          "description": "Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`.",
+          "items": {
+            "$ref": "#/$defs/Volume"
+          },
+          "title": "Volumes",
+          "type": "array"
+        },
+        "packages": {
+          "description": "Packages to install; `aur:` prefix installs from the AUR, a `-` prefix removes a package set in a lower layer.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Packages",
+          "type": "array"
+        },
+        "services": {
+          "$ref": "#/$defs/Services",
+          "description": "systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`) and run in the user's systemd session."
+        },
+        "agents": {
+          "$ref": "#/$defs/AgentTable",
+          "description": "Agents to enable in the layer; agent names map to `true`/`false` or a settings table."
+        },
+        "ides": {
+          "description": "IDEs to install and expose in the layer.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "clion",
+              "code",
+              "datagrip",
+              "goland",
+              "idea",
+              "phpstorm",
+              "pycharm",
+              "rider",
+              "rubymine",
+              "rustrover",
+              "webstorm",
+              "zed"
+            ]
+          },
+          "title": "Ides",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ]
+          },
+          "description": "Environment variables to set; `false` unsets the variable instead.",
+          "title": "Env",
+          "type": "object"
+        },
+        "taskfiles": {
+          "description": "Extra pyinfra taskfiles to run last during converge; paths are relative to the file declaring them.",
+          "items": {
+            "format": "path",
+            "type": "string"
+          },
+          "title": "Taskfiles",
+          "type": "array"
+        },
+        "files": {
+          "description": "Files to write in the container; later layers and the manifest override entries for the same path.",
+          "items": {
+            "$ref": "#/$defs/ManagedFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "order": {
+          "default": 0,
+          "description": "Layers with lower order are applied first; equal orders are applied in unspecified order.",
+          "title": "Order",
+          "type": "integer"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LayerWhen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Condition for the layer to apply; `null` means always."
+        }
+      },
+      "title": "Layer",
+      "type": "object"
+    },
+    "LayerWhen": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "The layer applies when at least one of these files exists in the project directory.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "path": {
+          "description": "The layer applies when the project's absolute path matches one of these glob patterns; `~` expands to the home directory.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Path",
+          "type": "array"
+        }
+      },
+      "title": "LayerWhen",
+      "type": "object"
+    },
+    "ShellOption": {
+      "title": "ShellOption",
+      "description": "A shell name or a table with per-shell options.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bash",
+            "elvish",
+            "fish",
+            "ksh",
+            "tcsh",
+            "zsh"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "bash"
+            },
+            "bash_profile": {
+              "type": "boolean"
+            },
+            "bashrc": {
+              "type": "boolean"
+            },
+            "profile": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "elvish"
+            },
+            "lib": {
+              "type": "boolean"
+            },
+            "rc": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "fish"
+            },
+            "conf_d": {
+              "type": "boolean"
+            },
+            "config": {
+              "type": "boolean"
+            },
+            "functions": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "ksh"
+            },
+            "kshrc": {
+              "type": "boolean"
+            },
+            "profile": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "tcsh"
+            },
+            "login": {
+              "type": "boolean"
+            },
+            "tcshrc": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "zsh"
+            },
+            "zprofile": {
+              "type": "boolean"
+            },
+            "zshenv": {
+              "type": "boolean"
+            },
+            "zshrc": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "User": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Container user name; `null` mirrors the calling user.",
+          "title": "Name"
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Container user id; `null` mirrors the calling user.",
+          "title": "Uid"
+        },
+        "extra_groups": {
+          "description": "Additional groups for the container user.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Extra Groups",
+          "type": "array"
+        },
+        "group": {
+          "$ref": "#/$defs/Group",
+          "description": "The user's primary group; mirrors the user by default."
+        }
+      },
+      "title": "User",
+      "type": "object"
+    }
+  }
+}

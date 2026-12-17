@@ -42,6 +42,7 @@ from ask import (
 )
 from ask.errors import AskError
 from ask.module import Module
+from ask.schema import SCHEMA_HEADER
 from ask.tool_manager import Mise
 from ask.tool_runner import CaptureCommand
 from ask.user import ResolvedUser, home_env
@@ -128,7 +129,10 @@ def _resolve_project(project_dir: Path) -> manifest.ResolvedManifest:
     return validation.resolve_project(flavors_dir, cfg, m, project_dir)
 
 
-INIT_TEMPLATE = """\
+INIT_TEMPLATE = (
+    SCHEMA_HEADER
+    + "\n\n"
+    + """\
 # Ask project manifest: configures the development container for this project.
 # Shared container configuration (flavours) lives in ~/.config/ask/flavors/.
 
@@ -198,6 +202,7 @@ INIT_TEMPLATE = """\
 # user = "raniz"
 # group = "raniz"
 """
+)
 
 
 def _active_tool_managers(
