@@ -50,9 +50,10 @@ def effective_configuration(resolved: ResolvedManifest) -> str:
     flavor = resolved.flavor
     manifest = _dump(Manifest, resolved.manifest)
     assert isinstance(manifest, dict)
-    # scripts only run inside the container on demand, they do not affect its
-    # provisioned state, so they are not part of the converged configuration
+    # scripts and tool runners only run inside the container on demand, they do
+    # not affect its provisioned state or the converged configuration
     manifest.pop("scripts", None)
+    manifest.pop("tool_runners", None)
     configuration = {
         "flavor": {
             "distribution": flavor.distribution,

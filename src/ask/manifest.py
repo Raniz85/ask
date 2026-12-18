@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BeforeValidator, Field, StrictStr
 from pydantic_core import PydanticCustomError
 
-from ask import agent, env, ide, tool_manager
+from ask import agent, env, ide, tool_manager, tool_runner
 from ask.agent import Agent
 from ask.config import (
     BASE_LAYER,
@@ -28,6 +28,7 @@ from ask.incus import Mount
 from ask.removal import is_removal, removals
 from ask.schema import FORBID_UNKNOWN_KEYS
 from ask.tool_manager import Mise
+from ask.tool_runner import ToolRunner
 from ask.user import ResolvedUser
 
 
@@ -81,6 +82,12 @@ class Manifest:
         list[Annotated[StrictStr, AfterValidator(tool_manager.check_name)]],
         Field(
             description="Tool managers to provision the project's tools with, e.g. `mise`."
+        ),
+    ] = field(default_factory=list)
+    tool_runners: Annotated[
+        list[Annotated[StrictStr, AfterValidator(tool_runner.check_name)]],
+        Field(
+            description="Tool runners to resolve `ask run <name>` targets with, e.g. `just`."
         ),
     ] = field(default_factory=list)
     scripts: Annotated[
@@ -327,6 +334,11 @@ class ResolvedManifest:
     def tool_managers(self) -> list[Mise]:
         names = dict.fromkeys(self.manifest.tool_managers)
         return [tool_manager.resolve(name) for name in names]
+
+    @property
+    def tool_runners(self) -> list[ToolRunner]:
+        names = dict.fromkeys(self.manifest.tool_runners)
+        return [tool_runner.resolve(name) for name in names]
 
     @property
     def services(self) -> Services:

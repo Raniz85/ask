@@ -102,12 +102,12 @@ Stop the project's container now instead of waiting for idle shutdown.
 
 ### `ask run`
 
-Run a script defined in the project's ask.toml.
+Run a script or tool runner recipe defined by the project.
 
 | Argument                   | Description                                                                                                                                                          |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NAME --name`              | Script name defined in ask.toml.                                                                                                                                     |
-| `ARGS...`                  | Arguments appended to the script's command.                                                                                                                          |
+| `NAME --name`              | Script or tool runner recipe name.                                                                                                                                   |
+| `ARGS...`                  | Arguments appended to the script or recipe command.                                                                                                                  |
 | `--gui --no-gui`           | Start a GUI session sharing the host's Wayland socket with the container. Defaults to `false`.                                                                       |
 | `--create`                 | Create the project's container if it does not exist, without asking. Defaults to `false`.                                                                            |
 | `--converge --no-converge` | Converge the project's container if its configuration has changed since it was last converged, without asking. --no-converge never converges it. Defaults to `None`. |

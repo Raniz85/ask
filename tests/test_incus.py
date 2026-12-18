@@ -1032,6 +1032,77 @@ def test_exec_command_returns_the_commands_exit_code() -> None:
     assert returncode == 7
 
 
+def test_capture_command_binds_identity_cwd_and_environment() -> None:
+    # given a command to discover recipes as a specific user in a child cwd
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="build\n", stderr=""
+        )
+
+        # when capturing its output
+        result = container.capture_command(
+            1000,
+            2000,
+            Path("/project/child"),
+            ["just", "--summary"],
+            env={"LANG": "C.UTF-8"},
+        )
+
+    # then incus exec uses the same identity binding without inherited stdio
+    run.assert_called_once_with(
+        [
+            "incus",
+            "exec",
+            "my-project",
+            "--user",
+            "1000",
+            "--group",
+            "2000",
+            "--cwd",
+            "/project/child",
+            "--env",
+            "LANG=C.UTF-8",
+            "--disable-stdin",
+            "--",
+            "just",
+            "--summary",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == "build\n"
+
+
+def test_capture_command_returns_a_guest_failure_status() -> None:
+    # given a guest discovery command that exits with its own status
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr="no justfile"
+        )
+
+        # when capturing the result
+        result = container.capture_command(1000, 1000, Path("/project"), ["just"])
+
+    # then the guest status is returned for the runner to interpret
+    assert result.returncode == 1
+
+
+def test_capture_command_raises_for_an_infrastructure_failure() -> None:
+    # given an Incus exec failure without a guest command exit status
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=255, stdout="", stderr="daemon disconnected"
+        )
+
+        # when capturing the result
+        with pytest.raises(IncusError, match="daemon disconnected"):
+            container.capture_command(1000, 1000, Path("/project"), ["just"])
+
+
 def test_start_starts_the_named_container() -> None:
     # given a container to start
     container = Container("my-project")

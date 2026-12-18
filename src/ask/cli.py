@@ -2,14 +2,17 @@ import logging
 import os
 import pwd
 import shlex
+import subprocess
 import sys
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, cast
+from types import TracebackType
+from typing import Annotated, Self, cast
 
 from cyclopts import Parameter
 from rich.console import Console
@@ -40,6 +43,7 @@ from ask import (
 from ask.errors import AskError
 from ask.module import Module
 from ask.tool_manager import Mise
+from ask.tool_runner import CaptureCommand
 from ask.user import ResolvedUser, home_env
 
 logger = logging.getLogger(__name__)
@@ -156,6 +160,13 @@ INIT_TEMPLATE = """\
 # Tool managers to enable for this project. Known tool managers: mise.
 # tool_managers = [
 #   "mise",
+# ]
+
+# Tool runners whose recipes are exposed as scripts. Explicit scripts take
+# precedence, followed by runners in this order. Known tool runners: just.
+# Discovery and recipes both run in the container.
+# tool_runners = [
+#   "just",
 # ]
 
 # Environment variables for every shell and command in the container.
@@ -794,19 +805,172 @@ def ide(
     )
 
 
-def resolve_shortcut(name: str) -> str | None:
-    resolved = _resolve_project(validation.find_project_dir(Path.cwd()))
+@dataclass
+class _ContainerInvocation:
+    project_dir: Path
+    resolved: manifest.ResolvedManifest
+    cwd: Path
+    variables: dict[str, str]
+    gui: bool = False
+    create_missing: bool = False
+    converge_changed: bool | None = None
+    _container: incus.Container | None = field(default=None, init=False, repr=False)
+    _user: ResolvedUser | None = field(default=None, init=False, repr=False)
+    _gui_scope: AbstractContextManager[dict[str, str]] | None = field(
+        default=None, init=False, repr=False
+    )
+    _env: dict[str, str] | None = field(default=None, init=False, repr=False)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        scope = self._gui_scope
+        self._gui_scope = None
+        if scope is not None:
+            scope.__exit__(exc_type, exc, traceback)
+
+    def close(self) -> None:
+        self.__exit__(None, None, None)
+
+    def _prepare(self) -> tuple[incus.Container, ResolvedUser, dict[str, str]]:
+        if self._container is None:
+            user = config.resolve_user(self.resolved.flavor)
+            container = _converged_container(
+                self.project_dir,
+                self.resolved,
+                self.create_missing,
+                self.converge_changed,
+            )
+            self._container = container
+            self._user = user
+            _record_invocation(container)
+            user_env = _start_user_session(container, user)
+            scope = gui_support.session(container, user, enabled=self.gui)
+            gui_env = scope.__enter__()
+            self._gui_scope = scope
+            self._env = self.variables | user_env | gui_env
+        assert self._user is not None
+        assert self._env is not None
+        return self._container, self._user, self._env
+
+    def capture(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        container, user, env = self._prepare()
+        return container.capture_command(user.uid, user.gid, self.cwd, command, env=env)
+
+    def execute(self, command: list[str]) -> int:
+        container, user, env = self._prepare()
+        returncode = container.exec_command(
+            user.uid, user.gid, self.cwd, command, env=env
+        )
+        _record_invocation(container)
+        return returncode
+
+
+@dataclass(frozen=True)
+class _PreparedRun:
+    invocation: _ContainerInvocation
+    project_dir: Path
+    cwd: Path
+    name: str
+    args: tuple[str, ...]
+    command: list[str]
+
+
+@dataclass(frozen=True)
+class _Shortcut:
+    target: str
+    prepared_run: _PreparedRun | None = None
+
+    def close(self) -> None:
+        if self.prepared_run is not None:
+            self.prepared_run.invocation.close()
+
+
+_prepared_run: ContextVar[_PreparedRun | None] = ContextVar(
+    "ask_prepared_run", default=None
+)
+
+
+@contextmanager
+def _activate_shortcut(shortcut: _Shortcut) -> Iterator[None]:
+    token = _prepared_run.set(shortcut.prepared_run)
+    try:
+        yield
+    finally:
+        _prepared_run.reset(token)
+        shortcut.close()
+
+
+def _take_prepared_run(
+    project_dir: Path, cwd: Path, name: str, args: tuple[str, ...]
+) -> _PreparedRun | None:
+    prepared = _prepared_run.get()
+    if prepared is None or (
+        prepared.project_dir,
+        prepared.cwd,
+        prepared.name,
+        prepared.args,
+    ) != (project_dir, cwd, name, args):
+        return None
+    _prepared_run.set(None)
+    return prepared
+
+
+def _resolve_run_target(
+    resolved: manifest.ResolvedManifest,
+    name: str,
+    args: tuple[str, ...],
+    project_dir: Path,
+    capture: CaptureCommand,
+) -> list[str] | None:
+    if name in resolved.scripts:
+        return shlex.split(resolved.scripts[name]) + list(args)
+    for runner in resolved.tool_runners:
+        command = runner.resolve(name, args, project_dir, capture)
+        if command is not None:
+            return command
+    return None
+
+
+def resolve_shortcut(name: str, args: Sequence[str] = ()) -> _Shortcut | None:
+    cwd = Path.cwd()
+    project_dir = validation.find_project_dir(cwd)
+    resolved = _resolve_project(project_dir)
+    agent_match = agents.resolve_name(name) is not None
+    ide_match = ides.resolve_name(name) is not None
+    invocation = _ContainerInvocation(project_dir, resolved, cwd, resolved.instance_env)
+    try:
+        command = _resolve_run_target(
+            resolved, name, tuple(args), project_dir, invocation.capture
+        )
+    except BaseException:
+        invocation.close()
+        raise
     matches = [
         command
         for command, matched in (
-            ("agent", agents.resolve_name(name) is not None),
-            ("ide", ides.resolve_name(name) is not None),
-            ("run", name in resolved.scripts),
+            ("agent", agent_match),
+            ("ide", ide_match),
+            ("run", command is not None),
         )
         if matched
     ]
     if len(matches) == 1:
-        return matches[0]
+        target = matches[0]
+        if target == "run" and command is not None and name not in resolved.scripts:
+            return _Shortcut(
+                target,
+                _PreparedRun(invocation, project_dir, cwd, name, tuple(args), command),
+            )
+        invocation.close()
+        return _Shortcut(target)
+    invocation.close()
     if not matches:
         return None
     raise AskError(
@@ -817,33 +981,43 @@ def resolve_shortcut(name: str) -> str | None:
 
 
 def run(
-    name: Annotated[str, Parameter(help="Script name defined in ask.toml.")],
+    name: Annotated[str, Parameter(help="Script or tool runner recipe name.")],
     *args: Annotated[
         str,
-        Parameter(name="ARGS", help="Arguments appended to the script's command."),
+        Parameter(
+            name="ARGS", help="Arguments appended to the script or recipe command."
+        ),
     ],
     gui: Gui = False,
     create_missing: CreateMissing = False,
     converge_changed: ConvergeChanged = None,
 ) -> None:
-    """Run a script defined in the project's ask.toml."""
+    """Run a script or tool runner recipe defined by the project."""
 
     cwd = Path.cwd()
     project_dir = validation.find_project_dir(cwd)
+    prepared = _take_prepared_run(project_dir, cwd, name, args)
+    if prepared is not None:
+        sys.exit(prepared.invocation.execute(prepared.command))
+
     resolved = _resolve_project(project_dir)
-    if name not in resolved.scripts:
-        raise AskError(f"Script '{name}' is not defined in ask.toml.")
-    command = shlex.split(resolved.scripts[name]) + list(args)
-    _exec_in_container(
+    invocation = _ContainerInvocation(
         project_dir,
         resolved,
-        command,
         cwd,
         resolved.instance_env,
         gui,
         create_missing,
         converge_changed,
     )
+    with invocation:
+        command = _resolve_run_target(
+            resolved, name, args, project_dir, invocation.capture
+        )
+        if command is None:
+            raise AskError(f"Script '{name}' is not defined in ask.toml.")
+        returncode = invocation.execute(command)
+    sys.exit(returncode)
 
 
 def exec(

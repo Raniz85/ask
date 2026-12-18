@@ -79,13 +79,25 @@ raniz@my-project ~/my-project $ _
 
 Use `ask enter --root` for a root shell in the container.
 
-### Run scripts
+### Run scripts and recipes
 
 Run a script defined in `ask.toml` without entering the container:
 
 ```shell
 ~/my-project $ ask run test
 ```
+
+Projects can also expose tool runner recipes as scripts:
+
+```toml
+tool_runners = ["just"]
+```
+
+Explicit scripts take precedence, followed by enabled runners in their configured
+order. The runner must be installed in the container for both recipe discovery and
+execution. Discovery starts a stopped container and follows the normal missing-
+container creation rules. Explicit scripts do not trigger discovery. Initially,
+only `just` is supported.
 
 If the name is unambiguous with other shortcuts, you can drop `run`:
 

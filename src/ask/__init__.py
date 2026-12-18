@@ -1,6 +1,7 @@
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Annotated, NoReturn
 
 import cyclopts
@@ -8,6 +9,7 @@ from cyclopts.panel import CycloptsPanel
 from rich.console import Console
 
 from ask.cli import (
+    _activate_shortcut,
     agent,
     converge,
     create,
@@ -50,20 +52,25 @@ def run(tokens: Sequence[str], debug: bool) -> None:
     if debug:
         configure_debug()
     try:
-        app(_expand_shortcut(tokens))
+        with _expand_shortcut(tokens) as expanded:
+            app(expanded)
     except (Exception, KeyboardInterrupt) as error:
         if debug:
             raise
         _report(error)
 
 
-def _expand_shortcut(tokens: Sequence[str]) -> list[str]:
+@contextmanager
+def _expand_shortcut(tokens: Sequence[str]) -> Iterator[list[str]]:
     if not tokens or tokens[0].startswith("-") or tokens[0] in app.resolved_commands():
-        return list(tokens)
-    target = resolve_shortcut(tokens[0])
-    if target is None:
-        return list(tokens)
-    return [target, "--", *tokens]
+        yield list(tokens)
+        return
+    shortcut = resolve_shortcut(tokens[0], tuple(tokens[1:]))
+    if shortcut is None:
+        yield list(tokens)
+        return
+    with _activate_shortcut(shortcut):
+        yield [shortcut.target, "--", *tokens]
 
 
 def _report(error: BaseException) -> NoReturn:

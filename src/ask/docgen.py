@@ -19,6 +19,7 @@ from pydantic import TypeAdapter
 agent = importlib.import_module("ask.agent")
 ide = importlib.import_module("ask.ide")
 tool_manager = importlib.import_module("ask.tool_manager")
+tool_runner = importlib.import_module("ask.tool_runner")
 from ask import app
 from ask.config import ALLOWED_SERVICE_STATES, Config
 from ask.incus import known_distributions
@@ -176,6 +177,8 @@ def sections() -> dict[str, str]:
                 *_table(manifest_schema, manifest_schema["$defs"]),
                 "",
                 _enum("tool managers", tool_manager.known_names()),
+                "",
+                _enum("tool runners", tool_runner.known_names()),
             ]
         ),
         "flavor": "\n".join(

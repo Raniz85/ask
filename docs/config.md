@@ -19,12 +19,15 @@ It is defined in a file called _ask.toml_ and is usually checked in and shared b
 | `volumes`       | list                       | no       | Incus storage volumes to attach into the container; each is a `[[volumes]]` table with a `name` and a `target`.                                                                                                                                                  |
 | `services`      | table                      | no       | systemd units to manage; keys are unit names (the `.service` suffix is optional), values are `enabled`, `disabled`, or `masked`. Per-user units nest under the reserved `user` table (`[services.user]`). Manifest services take precedence over flavour layers. |
 | `tool_managers` | list                       | no       | Tool managers to provision the project's tools with, e.g. `mise`.                                                                                                                                                                                                |
+| `tool_runners`  | list                       | no       | Tool runners to resolve `ask run <name>` targets with, e.g. `just`.                                                                                                                                                                                              |
 | `scripts`       | table of string            | no       | Shell scripts exposed as `ask run <name>`; keys are names, values are shell commands.                                                                                                                                                                            |
 | `env`           | table of string or boolean | no       | Environment variables to set; `false` unsets the variable instead.                                                                                                                                                                                               |
 | `taskfiles`     | list                       | no       | Extra pyinfra taskfiles to run last during converge; paths are relative to this file.                                                                                                                                                                            |
 | `files`         | list                       | no       | Files to write in the container; entries override flavour layers for the same path.                                                                                                                                                                              |
 
 Known tool managers: `mise`.
+
+Known tool runners: `just`.
 
 <!-- /ask:gen -->
 

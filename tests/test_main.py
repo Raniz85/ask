@@ -1,13 +1,15 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 
 from ask import app, main, run
+from ask.cli import _prepared_run, _Shortcut
 from ask.config import ConfigError
 from ask.errors import AskError
+from ask.incus import InstanceSnapshot
 
 
 @contextmanager
@@ -151,13 +153,13 @@ def test_run_dispatches_an_unknown_command_that_matches_one_agent() -> None:
     # given an unknown command that resolves to the agent command
     with (
         patch("ask.app") as app_mock,
-        patch("ask.resolve_shortcut", return_value="agent") as resolve_mock,
+        patch("ask.resolve_shortcut", return_value=_Shortcut("agent")) as resolve_mock,
     ):
         app_mock.resolved_commands.return_value = []
         run(["claude", "--gui"], debug=False)
 
     # then the command is re-dispatched as `ask agent` with the arguments passed through
-    resolve_mock.assert_called_once_with("claude")
+    resolve_mock.assert_called_once_with("claude", ("--gui",))
     app_mock.assert_called_once_with(["agent", "--", "claude", "--gui"])
 
 
@@ -165,14 +167,87 @@ def test_run_dispatches_an_unknown_command_that_matches_one_script() -> None:
     # given an unknown command that resolves to the run command
     with (
         patch("ask.app") as app_mock,
-        patch("ask.resolve_shortcut", return_value="run") as resolve_mock,
+        patch("ask.resolve_shortcut", return_value=_Shortcut("run")) as resolve_mock,
     ):
         app_mock.resolved_commands.return_value = []
         run(["build", "-v"], debug=False)
 
     # then the command is re-dispatched as `ask run` with the arguments passed through
-    resolve_mock.assert_called_once_with("build")
+    resolve_mock.assert_called_once_with("build", ("-v",))
     app_mock.assert_called_once_with(["run", "--", "build", "-v"])
+
+
+def test_run_executes_a_just_shortcut_with_one_prepared_discovery(
+    tmp_path: Path,
+) -> None:
+    # given a stopped container, a child cwd, distinct identity and merged env
+    project_dir = tmp_path / "my-project"
+    child_dir = project_dir / "child"
+    child_dir.mkdir(parents=True)
+    (project_dir / "ask.toml").write_text(
+        'tool_runners = ["just"]\nenv = { HOME = "configured", LANG = "C.UTF-8" }\n'
+    )
+    flavors_dir = tmp_path / "flavors"
+    flavors_dir.mkdir()
+    (flavors_dir / "arch.toml").write_text(
+        'distribution = "arch"\ndefault = true\n'
+        '[user]\nname = "raniz"\nuid = 1000\n[user.group]\ngid = 2000\n'
+    )
+    discovery = Mock(returncode=0, stdout="build\n", stderr="")
+    expected_env = {
+        "HOME": "/home/raniz",
+        "LANG": "C.UTF-8",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+    }
+
+    # when dispatching a bare recipe shortcut with trailing arguments
+    with (
+        patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run,
+        patch("ask.cli.Path.cwd", return_value=child_dir),
+        patch("ask.cli.config.default_dir", return_value=flavors_dir),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+        patch("ask.cli._convergence_is_stale", return_value=False),
+        patch("ask.cli.gui_support.session") as session,
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Stopped", config={})
+        container.capture_command.return_value = discovery
+        container.exec_command.return_value = 7
+        session.return_value.__enter__.return_value = {}
+        run(["build", "--verbose", "two words"], debug=False)
+
+    # then startup, discovery, session and execution each happen exactly once
+    host_run.assert_not_called()
+    container.snapshot.assert_called_once_with()
+    container.start.assert_called_once_with()
+    container.capture_command.assert_called_once_with(
+        1000,
+        2000,
+        child_dir,
+        ["just", "--ceiling", str(project_dir), "--summary"],
+        env=expected_env,
+    )
+    container.start_user_manager.assert_called_once_with(1000)
+    container.exec_command.assert_called_once_with(
+        1000,
+        2000,
+        child_dir,
+        [
+            "just",
+            "--ceiling",
+            str(project_dir),
+            "build",
+            "--verbose",
+            "two words",
+        ],
+        env=expected_env,
+    )
+    assert exit_info.value.code == 7
+    session.return_value.__exit__.assert_called_once()
+    assert _prepared_run.get() is None
 
 
 def test_run_reports_an_error_when_an_unknown_command_is_ambiguous(
@@ -210,7 +285,7 @@ def test_run_passes_an_unmatched_command_through_to_cyclopts() -> None:
         run(["nope"], debug=False)
 
     # then the tokens are passed to the app untouched for cyclopts to reject
-    resolve_mock.assert_called_once_with("nope")
+    resolve_mock.assert_called_once_with("nope", ())
     app_mock.assert_called_once_with(["nope"])
 
 

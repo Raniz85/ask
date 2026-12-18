@@ -356,21 +356,21 @@ class Container:
             capture=True,
         )
 
-    def exec_command(
+    def _exec_argv(
         self,
         uid: int,
         gid: int,
         cwd: Path,
         command: list[str],
-        env: dict[str, str] | None = None,
-        interactive: bool = True,
-    ) -> int:
+        env: dict[str, str] | None,
+        interactive: bool,
+    ) -> list[str]:
         env_args = [
             arg
             for key, value in (env or {}).items()
             for arg in ("--env", f"{key}={value}")
         ]
-        full_command = [
+        return [
             "incus",
             "exec",
             self.name,
@@ -385,6 +385,48 @@ class Container:
             "--",
             *command,
         ]
+
+    def capture_command(
+        self,
+        uid: int,
+        gid: int,
+        cwd: Path,
+        command: list[str],
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        full_command = self._exec_argv(uid, gid, cwd, command, env, interactive=False)
+        logger.debug("executing %s", shlex.join(full_command))
+        try:
+            result = subprocess.run(
+                full_command,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError as missing_error:
+            raise IncusError(
+                "The incus command was not found. Is Incus installed and on PATH?"
+            ) from missing_error
+        if result.returncode == 255:
+            failure = subprocess.CalledProcessError(
+                result.returncode,
+                full_command,
+                output=result.stdout,
+                stderr=result.stderr,
+            )
+            raise IncusError(_failure_message(failure)) from failure
+        return result
+
+    def exec_command(
+        self,
+        uid: int,
+        gid: int,
+        cwd: Path,
+        command: list[str],
+        env: dict[str, str] | None = None,
+        interactive: bool = True,
+    ) -> int:
+        full_command = self._exec_argv(uid, gid, cwd, command, env, interactive)
         logger.debug("executing %s", shlex.join(full_command))
         result = subprocess.run(
             full_command,

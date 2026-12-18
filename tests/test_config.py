@@ -971,6 +971,34 @@ def test_load_rejects_tool_managers_in_a_layer(tmp_path: Path) -> None:
     assert error.value.problems == ["layers.base.tool_managers: unknown key"]
 
 
+def test_load_rejects_tool_runners_in_a_flavor(tmp_path: Path) -> None:
+    # given a shared flavour file declaring project-only tool runners
+    flavors_dir = _flavor_file(
+        tmp_path, 'distribution = "arch"\ntool_runners = ["just"]\n'
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then tool_runners is reported as an unknown key
+    assert error.value.problems == ["tool_runners: unknown key"]
+
+
+def test_load_rejects_tool_runners_in_a_layer(tmp_path: Path) -> None:
+    # given a layer declaring project-only tool runners
+    flavors_dir = _flavor_with_layers(
+        tmp_path, '[layers.base]\ntool_runners = ["just"]\n'
+    )
+
+    # when loading the config
+    with pytest.raises(ConfigError) as error:
+        load(flavors_dir)
+
+    # then tool_runners is reported as an unknown key
+    assert error.value.problems == ["layers.base.tool_runners: unknown key"]
+
+
 def test_load_accepts_valid_service_states(tmp_path: Path) -> None:
     # given a flavour with valid service states
     for state in ["enabled", "disabled", "masked"]:

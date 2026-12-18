@@ -90,6 +90,23 @@ def test_effective_configuration_contains_everything_that_converge_uses(
     }
 
 
+def test_effective_configuration_ignores_tool_runners(tmp_path: Path) -> None:
+    # given otherwise identical projects with and without an on-demand runner
+    def configuration(tool_runners: list[str]) -> str:
+        return effective_configuration(
+            ResolvedManifest(
+                Manifest(tool_runners=tool_runners),
+                Flavor(distribution="arch"),
+                "test",
+                tmp_path,
+            )
+        )
+
+    # when building their effective configurations
+    # then runner dispatch does not change the provisioned state
+    assert configuration(["just"]) == configuration([])
+
+
 def test_effective_configuration_changes_with_additional_shells(
     tmp_path: Path,
 ) -> None:

@@ -25,6 +25,7 @@ from ask.manifest import (
     volume_name_for,
 )
 from ask.tool_manager import Mise
+from ask.tool_runner import Just
 from ask.user import ResolvedUser
 
 
@@ -140,6 +141,49 @@ def test_load_reads_tool_managers_from_toml(tmp_path: Path) -> None:
     assert manifest == Manifest(tool_managers=["mise"])
 
 
+def test_load_reads_tool_runners_from_toml(tmp_path: Path) -> None:
+    # given a manifest file opting into just
+    manifest_path = _manifest_file(tmp_path, 'tool_runners = ["just"]\n')
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then the tool runner is read
+    assert manifest == Manifest(tool_runners=["just"])
+
+
+@pytest.mark.parametrize("name", ["make", "task"])
+def test_load_rejects_unsupported_tool_runners(tmp_path: Path, name: str) -> None:
+    # given a manifest file opting into an unsupported tool runner
+    manifest_path = _manifest_file(tmp_path, f'tool_runners = ["{name}"]\n')
+
+    # when loading the manifest
+    with pytest.raises(ConfigError) as error:
+        load(manifest_path)
+
+    # then only the supported runner is reported as known
+    assert error.value.problems == [
+        f"tool_runners.0: unknown tool runner {name!r} (known: just)"
+    ]
+
+
+def test_load_rejects_removing_tool_runners(tmp_path: Path) -> None:
+    # given a manifest file removing a tool runner with the "-" prefix
+    manifest_path = _manifest_file(tmp_path, 'tool_runners = ["-just"]\n')
+
+    # when loading the manifest
+    with pytest.raises(ConfigError) as error:
+        load(manifest_path)
+
+    # then the removal is reported, since runners are project-only opt-ins
+    assert error.value.problems == [
+        (
+            "tool_runners.0: tool runners are only enabled by ask.toml and "
+            "cannot be removed with '-'"
+        )
+    ]
+
+
 def test_load_reads_scripts_from_toml(tmp_path: Path) -> None:
     # given a manifest file declaring scripts
     manifest_path = _manifest_file(
@@ -227,7 +271,9 @@ def test_load_reports_syntax_errors_as_config_errors(tmp_path: Path) -> None:
 def test_load_reports_every_wrongly_typed_value(tmp_path: Path) -> None:
     # given a manifest file with several wrongly typed values
     manifest_path = _manifest_file(
-        tmp_path, 'packages = ["git", 2]\nbind_mounts = "~/foo"\ntool_managers = 1\n'
+        tmp_path,
+        'packages = ["git", 2]\nbind_mounts = "~/foo"\ntool_managers = 1\n'
+        "tool_runners = 1\n",
     )
 
     # when loading the manifest
@@ -239,6 +285,7 @@ def test_load_reports_every_wrongly_typed_value(tmp_path: Path) -> None:
         "packages.1: Input should be a valid string",
         "bind_mounts: Input should be a valid list",
         "tool_managers: Input should be a valid list",
+        "tool_runners: Input should be a valid list",
     ]
 
 
@@ -1369,6 +1416,17 @@ def test_agent_mounts_forgets_options_of_removed_agents() -> None:
     claude_agent.mounts_for.assert_called_once_with(_user(), {})
 
 
+def test_tool_runners_enables_no_tool_runner_by_default() -> None:
+    # given a manifest that doesn't mention tool runners
+    resolved = _resolved({"base": Layer()})
+
+    # when resolving the enabled tool runners
+    tool_runners = resolved.tool_runners
+
+    # then no tool runner is enabled
+    assert tool_runners == []
+
+
 def test_tool_managers_enables_no_tool_manager_by_default() -> None:
     # given a manifest that doesn't mention tool managers, and a base layer
     resolved = _resolved({"base": Layer()})
@@ -1561,6 +1619,35 @@ def test_tool_managers_enables_the_tool_managers_the_manifest_lists() -> None:
 
     # then mise is enabled
     assert tool_managers == [Mise()]
+
+
+def test_tool_runners_enables_the_tool_runners_the_manifest_lists() -> None:
+    # given a manifest opting into just
+    resolved = _resolved({}, Manifest(tool_runners=["just"]))
+
+    # when resolving the enabled tool runners
+    tool_runners = resolved.tool_runners
+
+    # then just is enabled
+    assert tool_runners == [Just()]
+
+
+def test_tool_runners_preserves_configuration_order_and_deduplicates() -> None:
+    # given test doubles for configured runners, with the first repeated
+    first = MagicMock()
+    second = MagicMock()
+    runners = {"first": first, "second": second}
+    resolved = _resolved({}, Manifest(tool_runners=["first", "second", "first"]))
+
+    # when resolving the enabled tool runners
+    with patch(
+        "ask.manifest.tool_runner.resolve", side_effect=runners.__getitem__
+    ) as resolve:
+        tool_runners = resolved.tool_runners
+
+    # then declaration order is preserved and the duplicate is resolved once
+    assert tool_runners == [first, second]
+    assert resolve.call_args_list == [call("first"), call("second")]
 
 
 def test_load_resolves_taskfiles_relative_to_the_manifest_file(tmp_path: Path) -> None:

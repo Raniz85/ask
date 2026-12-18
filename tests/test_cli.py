@@ -15,6 +15,8 @@ from ask.agent import AgentError, Claude
 from ask.cli import (
     FAKE_SSH_ENV,
     _refresh_invocations,
+    _resolve_run_target,
+    _Shortcut,
     agent,
     converge,
     create,
@@ -76,6 +78,7 @@ def _run_in_project(
     command: Callable[[], None],
     manifest: str = "",
     layer: str = "agents = { claude = true }\n",
+    discovery_stdout: str = "",
 ) -> tuple[Path, Mock]:
     project_dir = tmp_path / "my-project"
     project_dir.mkdir()
@@ -93,6 +96,9 @@ def _run_in_project(
     ):
         container = container_cls.return_value
         container.exec_command.return_value = 0
+        container.capture_command.return_value = Mock(
+            returncode=0, stdout=discovery_stdout, stderr=""
+        )
         command()
     return project_dir, container
 
@@ -2399,12 +2405,134 @@ def test_run_rejects_undefined_script(tmp_path: Path) -> None:
     container_cls.assert_not_called()
 
 
-def _resolve_in_project(project_dir: Path, config_path: Path, name: str) -> str | None:
+def test_run_executes_a_just_recipe_with_args(tmp_path: Path) -> None:
+    # given a project opting into just with a build recipe
+    discovery = Mock(returncode=0, stdout="build test\n", stderr="")
+    with patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run:
+        # when running the recipe with arguments
+        project_dir, container = _run_in_project(
+            tmp_path,
+            lambda: run("build", "--verbose", "two words"),
+            manifest='tool_runners = ["just"]\n',
+            layer="",
+            discovery_stdout="build test\n",
+        )
+
+    # then captured discovery and execution share their container binding
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        ["just", "--ceiling", str(project_dir), "--summary"],
+        env=_USER_ENV,
+    )
+    container.exec_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        [
+            "just",
+            "--ceiling",
+            str(project_dir),
+            "build",
+            "--verbose",
+            "two words",
+        ],
+        env=_USER_ENV,
+    )
+
+
+def test_run_preserves_the_undefined_error_when_discovery_fails(
+    tmp_path: Path,
+) -> None:
+    # given a project opting into just whose guest discovery is unsuccessful
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["just"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+    discovery = Mock(returncode=1, stdout="", stderr="no justfile")
+
+    # when running a target that discovery does not resolve
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run,
+        patch("ask.cli._configuration_changed", return_value=False),
+        pytest.raises(AskError) as error,
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = discovery
+        run("missing")
+
+    # then the existing error is preserved after captured guest discovery
+    assert str(error.value) == "Script 'missing' is not defined in ask.toml."
+    host_run.assert_not_called()
+    container_cls.assert_called_once_with("my-project")
+    container.capture_command.assert_called_once()
+    container.exec_command.assert_not_called()
+
+
+def test_resolve_run_target_prefers_an_explicit_script_without_querying_runners() -> (
+    None
+):
+    # given an explicit script and a runner that also could resolve the name
+    resolved = Mock()
+    resolved.scripts = {"build": 'echo "hello world"'}
+    runner = Mock()
+    resolved.tool_runners = [runner]
+    project_dir = Path("/project")
+    capture = Mock()
+
+    # when resolving the target
+    command = _resolve_run_target(
+        resolved, "build", ("--verbose",), project_dir, capture
+    )
+
+    # then the shell-split script wins and the runner is never queried
+    assert command == ["echo", "hello world", "--verbose"]
+    runner.resolve.assert_not_called()
+    capture.assert_not_called()
+
+
+def test_resolve_run_target_uses_configured_runner_order_and_stops_at_a_match() -> None:
+    # given three configured runner doubles, only the second matching
+    resolved = Mock()
+    resolved.scripts = {}
+    first = Mock()
+    first.resolve.return_value = None
+    second = Mock()
+    second.resolve.return_value = ["second", "build", "--verbose"]
+    third = Mock()
+    resolved.tool_runners = [first, second, third]
+    project_dir = Path("/project")
+    capture = Mock()
+    args = ("--verbose",)
+
+    # when resolving the target
+    command = _resolve_run_target(resolved, "build", args, project_dir, capture)
+
+    # then runners are queried in order and iteration stops at the first match
+    assert command == ["second", "build", "--verbose"]
+    first.resolve.assert_called_once_with("build", args, project_dir, capture)
+    second.resolve.assert_called_once_with("build", args, project_dir, capture)
+    third.resolve.assert_not_called()
+
+
+def _resolve_in_project(
+    project_dir: Path, config_path: Path, name: str
+) -> _Shortcut | None:
     with (
         patch("ask.cli.Path.cwd", return_value=project_dir),
         patch("ask.cli.config.default_dir", return_value=config_path.parent),
     ):
-        return resolve_shortcut(name)
+        shortcut = resolve_shortcut(name)
+        if shortcut is not None:
+            shortcut.close()
+        return shortcut
 
 
 def test_resolve_shortcut_maps_a_known_agent_name_to_agent(tmp_path: Path) -> None:
@@ -2419,7 +2547,8 @@ def test_resolve_shortcut_maps_a_known_agent_name_to_agent(tmp_path: Path) -> No
     target = _resolve_in_project(project_dir, config_path, "claude")
 
     # then it dispatches to the agent command
-    assert target == "agent"
+    assert target is not None
+    assert target.target == "agent"
 
 
 def test_resolve_shortcut_maps_an_agent_alias_to_agent(tmp_path: Path) -> None:
@@ -2434,7 +2563,8 @@ def test_resolve_shortcut_maps_an_agent_alias_to_agent(tmp_path: Path) -> None:
     target = _resolve_in_project(project_dir, config_path, "omp")
 
     # then it dispatches to the agent command
-    assert target == "agent"
+    assert target is not None
+    assert target.target == "agent"
 
 
 def test_resolve_shortcut_maps_a_script_name_to_run(tmp_path: Path) -> None:
@@ -2449,7 +2579,164 @@ def test_resolve_shortcut_maps_a_script_name_to_run(tmp_path: Path) -> None:
     target = _resolve_in_project(project_dir, config_path, "build")
 
     # then it dispatches to the run command
-    assert target == "run"
+    assert target is not None
+    assert target.target == "run"
+
+
+def test_resolve_shortcut_maps_a_just_recipe_to_run_with_container_discovery(
+    tmp_path: Path,
+) -> None:
+    # given a project opting into just with a build recipe
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["just"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+    discovery = Mock(returncode=0, stdout="build\n", stderr="")
+
+    # when resolving the recipe as a shortcut
+    with (
+        patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = discovery
+        target = _resolve_in_project(project_dir, config_path, "build")
+
+    # then it dispatches to run after one captured container discovery
+    assert target is not None
+    assert target.target == "run"
+    host_run.assert_not_called()
+    container_cls.assert_called_once_with("my-project")
+    container.capture_command.assert_called_once()
+
+
+def test_resolve_shortcut_does_not_query_runners_for_an_explicit_script(
+    tmp_path: Path,
+) -> None:
+    # given a script and just both providing the same name
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text(
+        'tool_runners = ["just"]\nscripts.build = "echo explicit"\n'
+    )
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR)
+
+    # when resolving the explicit script as a shortcut
+    with (
+        patch("ask.tool_runner.subprocess.run") as discovery,
+        patch("ask.cli.incus.Container") as container_cls,
+    ):
+        target = _resolve_in_project(project_dir, config_path, "build")
+
+    # then the script wins without discovery or container preparation
+    assert target is not None
+    assert target.target == "run"
+    discovery.assert_not_called()
+    container_cls.assert_not_called()
+
+
+def test_resolve_shortcut_rejects_a_name_matching_both_an_agent_and_a_recipe(
+    tmp_path: Path,
+) -> None:
+    # given a just recipe with the same name as a known agent
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["just"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+    discovery = Mock(returncode=0, stdout="claude\n", stderr="")
+
+    # when resolving the ambiguous name
+    with (
+        patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+        patch("ask.cli.gui_support.session") as session,
+        pytest.raises(AskError) as error,
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = discovery
+        session.return_value.__enter__.return_value = {}
+        _resolve_in_project(project_dir, config_path, "claude")
+
+    # then the error tells the user to pick agent or run explicitly and cleans up
+    assert "ask agent" in str(error.value)
+    assert "ask run" in str(error.value)
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once()
+    session.return_value.__exit__.assert_called_once()
+
+
+def test_resolve_shortcut_cleans_up_after_unsuccessful_discovery(
+    tmp_path: Path,
+) -> None:
+    # given a project whose guest discovery finds no matching recipe
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["just"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+    discovery = Mock(returncode=1, stdout="", stderr="no justfile")
+
+    # when resolving an unmatched shortcut
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.tool_runner.subprocess.run", return_value=discovery) as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+        patch("ask.cli.gui_support.session") as session,
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = discovery
+        session.return_value.__enter__.return_value = {}
+        target = resolve_shortcut("missing")
+
+    # then no shortcut is returned and the discovery scope is closed
+    assert target is None
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once()
+    session.return_value.__exit__.assert_called_once()
+
+
+def test_resolve_shortcut_propagates_discovery_infrastructure_errors(
+    tmp_path: Path,
+) -> None:
+    # given an infrastructure error during captured discovery
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["just"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when resolving a shortcut
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch(
+            "ask.tool_runner.subprocess.run",
+            return_value=Mock(returncode=1, stdout="", stderr=""),
+        ) as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+        patch("ask.cli.gui_support.session") as session,
+        pytest.raises(RuntimeError, match="incus failed"),
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.side_effect = RuntimeError("incus failed")
+        session.return_value.__enter__.return_value = {}
+        resolve_shortcut("build")
+
+    # then the error propagates and the discovery scope is closed
+    host_run.assert_not_called()
+    session.return_value.__exit__.assert_called_once()
 
 
 def test_resolve_shortcut_rejects_a_name_matching_both_an_agent_and_a_script(
@@ -4873,6 +5160,7 @@ def test_init_creates_a_documented_ask_toml(tmp_path: Path) -> None:
         "bind_mounts",
         "services",
         "tool_managers",
+        "tool_runners",
         "scripts",
     ):
         assert field_name in content
@@ -5586,7 +5874,8 @@ def test_resolve_shortcut_maps_a_known_ide_name_to_ide(tmp_path: Path) -> None:
     target = _resolve_in_project(project_dir, config_path, "pycharm")
 
     # then it dispatches to the ide command
-    assert target == "ide"
+    assert target is not None
+    assert target.target == "ide"
 
 
 def test_converge_provisions_the_ides_official_packages(tmp_path: Path) -> None:
