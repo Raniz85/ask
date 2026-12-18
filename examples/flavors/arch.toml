@@ -10,7 +10,7 @@ default = true
 # shell = "zsh"
 
 # Additional shells to install, does not change the user's default shell
-# shells = ["bash", "fish", "elvish", "ksh", "tcsh"]
+# shells = ["bash", "fish", "elvish", "ksh", "tcsh", "nu"]
 
 # Or with full options (defaults shown)
 [shell]
@@ -45,6 +45,12 @@ profile = true
 name = "tcsh"
 tcshrc = true
 login = true
+
+[[shells]]
+name = "nu"
+config = true
+env = true
+autoload = false
 
 # Optional user definition, mirrors the calling user if unset
 [user]

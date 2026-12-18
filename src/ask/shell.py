@@ -119,6 +119,19 @@ class Tcsh(Shell):
     packages: list[str] = field(default_factory=lambda: ["tcsh"])
 
 
+@dataclass(frozen=True)
+class NuShell(Shell):
+    name: str = "nu"
+    files: list[ShellFile] = field(
+        default_factory=lambda: [
+            ShellFile("config", ".config/nushell/config.nu", enabled_by_default=True),
+            ShellFile("env", ".config/nushell/env.nu", enabled_by_default=True),
+            ShellFile("autoload", ".config/nushell/autoload"),
+        ]
+    )
+    packages: list[str] = field(default_factory=lambda: ["nushell"])
+
+
 _SHELLS: dict[str, Shell] = {
     "bash": Bash(),
     "zsh": Zsh(),
@@ -126,6 +139,7 @@ _SHELLS: dict[str, Shell] = {
     "ksh": Ksh(),
     "elvish": Elvish(),
     "tcsh": Tcsh(),
+    "nu": NuShell(),
 }
 
 

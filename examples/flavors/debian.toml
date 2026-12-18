@@ -45,6 +45,12 @@ name = "tcsh"
 tcshrc = true
 login = true
 
+[[shells]]
+name = "nu"
+config = true
+env = true
+autoload = false
+
 # Optional user definition, mirrors the calling user if unset
 [user]
 name = "raniz"

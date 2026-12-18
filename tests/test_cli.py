@@ -3255,7 +3255,7 @@ def test_enter_rejects_an_unknown_shell_before_touching_the_container(
 
     # then the shell is reported and the container is never targeted
     assert error.value.problems == [
-        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
+        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
     ]
     container_cls.assert_not_called()
 

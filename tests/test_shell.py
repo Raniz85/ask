@@ -10,6 +10,7 @@ from ask.shell import (
     Elvish,
     Fish,
     Ksh,
+    NuShell,
     ShellFile,
     Tcsh,
     Zsh,
@@ -106,6 +107,21 @@ def test_tcsh_has_its_files_and_package() -> None:
     assert tcsh.packages == ["tcsh"]
 
 
+def test_nushell_has_its_files_and_package() -> None:
+    # given the nushell shell
+    # when inspecting its properties
+    nu = NuShell()
+
+    # then its name, files and required package are as expected
+    assert nu.name == "nu"
+    assert nu.files == [
+        ShellFile("config", ".config/nushell/config.nu", enabled_by_default=True),
+        ShellFile("env", ".config/nushell/env.nu", enabled_by_default=True),
+        ShellFile("autoload", ".config/nushell/autoload"),
+    ]
+    assert nu.packages == ["nushell"]
+
+
 def test_resolve_returns_bash_for_bash() -> None:
     # given the name "bash"
     # when resolving it to a shell
@@ -148,12 +164,19 @@ def test_resolve_returns_tcsh_for_tcsh() -> None:
     assert resolve("tcsh") == Tcsh()
 
 
+def test_resolve_returns_nu_for_nu() -> None:
+    # given the name "nu"
+    # when resolving it to a shell
+    # then the NuShell shell is returned
+    assert resolve("nu") == NuShell()
+
+
 def test_resolve_raises_for_unknown_shell() -> None:
     # given a name with no known shell
     # when resolving it to a shell
     # then a clear error is raised
-    with pytest.raises(ValueError, match="nu"):
-        resolve("nu")
+    with pytest.raises(ValueError, match="foosh"):
+        resolve("foosh")
 
 
 def test_packages_for_returns_its_packages_regardless_of_distribution() -> None:
@@ -222,6 +245,33 @@ def test_mounts_for_returns_the_nested_rc_file_mount_readonly(
             container_path=Path("/home/raniz/.config/fish/config.fish"),
             readonly=True,
         )
+    ]
+
+
+def test_mounts_for_returns_the_nu_config_files_mount_readonly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # given the nushell shell, a host home directory, and a resolved user
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    nu = NuShell()
+    user = _user("nu")
+
+    # when resolving its mounts with defaults
+    mounts = nu.mounts_for(user)
+
+    # then config.nu and env.nu are mounted read-only from their nested host
+    # paths to the matching nested paths under the user's container home
+    assert mounts == [
+        Mount(
+            host_path=tmp_path / ".config/nushell/config.nu",
+            container_path=Path("/home/raniz/.config/nushell/config.nu"),
+            readonly=True,
+        ),
+        Mount(
+            host_path=tmp_path / ".config/nushell/env.nu",
+            container_path=Path("/home/raniz/.config/nushell/env.nu"),
+            readonly=True,
+        ),
     ]
 
 
@@ -305,7 +355,7 @@ def test_known_names_lists_every_supported_shell_sorted() -> None:
     names = known_names()
 
     # then every supported shell is listed, sorted by name
-    assert names == ["bash", "elvish", "fish", "ksh", "tcsh", "zsh"]
+    assert names == ["bash", "elvish", "fish", "ksh", "nu", "tcsh", "zsh"]
 
 
 def _load_problems(tmp_path: Path, toml: str) -> list[str]:
@@ -326,7 +376,7 @@ def test_loading_a_config_rejects_unknown_shells(tmp_path: Path) -> None:
 
     # then the shell is reported along with the supported ones
     assert problems == [
-        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
+        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
     ]
 
 
@@ -342,6 +392,21 @@ def test_loading_a_config_rejects_an_option_the_shell_does_not_have(
     # then the option is reported along with the ones zsh supports
     assert problems == [
         "shell: unknown option 'bashrc' for zsh (known: zprofile, zshenv, zshrc)"
+    ]
+
+
+def test_loading_a_config_rejects_an_option_nu_does_not_have(
+    tmp_path: Path,
+) -> None:
+    # given a flavour enabling a bash option for nu
+    toml = '[shell]\nname = "nu"\nbashrc = true\n'
+
+    # when loading it
+    problems = _load_problems(tmp_path, toml)
+
+    # then the option is reported along with the ones nu supports
+    assert problems == [
+        "shell: unknown option 'bashrc' for nu (known: autoload, config, env)"
     ]
 
 
@@ -371,7 +436,7 @@ def test_loading_a_config_with_an_unknown_shell_does_not_check_its_options(
 
     # then only the shell itself is reported
     assert problems == [
-        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
+        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
     ]
 
 
@@ -386,7 +451,7 @@ def test_loading_a_config_rejects_an_unknown_additional_shell(
 
     # then the shell is reported at its entry's path, with the known ones
     assert problems == [
-        "shells.0.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, tcsh, zsh)"
+        "shells.0.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
     ]
 
 
