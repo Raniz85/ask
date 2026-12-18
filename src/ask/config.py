@@ -690,9 +690,31 @@ def _validation_problems(error: ValidationError) -> list[str]:
     return [_problem(details) for details in error.errors()]
 
 
+def _custom_agent_types(value: object) -> dict[str, str]:
+    types: dict[str, str] = {}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key == "agents" and isinstance(child, dict):
+                for name, settings in child.items():
+                    if isinstance(settings, dict) and isinstance(
+                        settings.get("type"), str
+                    ):
+                        types[name] = settings["type"]
+            types.update(_custom_agent_types(child))
+    elif isinstance(value, list):
+        for child in value:
+            types.update(_custom_agent_types(child))
+    return types
+
+
 def _validate[T](path: Path, data: dict, schema: type[T]) -> T:
     try:
-        return TypeAdapter(schema).validate_python(data)
+        custom_types = _custom_agent_types(data)
+        context = {
+            "custom_agent_names": set(custom_types),
+            "custom_agent_types": custom_types,
+        }
+        return TypeAdapter(schema).validate_python(data, context=context)
     except ValidationError as error:
         raise ConfigError(path, _validation_problems(error)) from None
 

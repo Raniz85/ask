@@ -1,8 +1,15 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import AfterValidator, BeforeValidator, Field, StrictBool, StrictStr
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    StrictBool,
+    StrictStr,
+    ValidationInfo,
+)
 from pydantic_core import PydanticCustomError
 
 from ask.env import Env
@@ -37,10 +44,12 @@ class Agent:
     skills_paths: list[str] = field(default_factory=list)
     config_paths: list[str] = field(default_factory=list)
     aliases: tuple[str, ...] = ()
+    binary_override: str | None = None
+    agent_instructions_aliases: tuple[str, ...] = ()
 
     @property
     def binary(self) -> str:
-        return self.name
+        return self.binary_override or self.name
 
     def packages_for(self, distribution: str) -> list[str]:
         return resolve_packages(self.packages, distribution)
@@ -52,6 +61,7 @@ class Agent:
         keys = {"auth", "skills", "config"}
         if self.agent_instructions_path is not None:
             keys.add(self.agent_instructions_key)
+            keys.update(self.agent_instructions_aliases)
         return keys
 
     def candidate_mounts(
@@ -62,9 +72,11 @@ class Agent:
         # mounted read-only to keep anything in the container from modifying
         # them on the host
         state_paths: list[tuple[str, bool]] = []
-        if self.agent_instructions_path is not None and options.get(
-            self.agent_instructions_key, True
-        ):
+        instructions_enabled = options.get(self.agent_instructions_key, True)
+        for alias in self.agent_instructions_aliases:
+            if alias in options:
+                instructions_enabled = options[alias]
+        if self.agent_instructions_path is not None and instructions_enabled:
             state_paths.append((self.agent_instructions_path, False))
         if options.get("auth", True):
             state_paths += [(path, True) for path in self.auth_paths]
@@ -275,6 +287,22 @@ def resolve(name: str) -> Agent:
         raise ValueError(f"no known agent named {name!r}") from None
 
 
+def resolve_custom(name: str, base_name: str) -> Agent:
+    base = resolve(base_name)
+    aliases = base.agent_instructions_aliases
+    if (
+        base.agent_instructions_path is not None
+        and base.agent_instructions_key != "agents_md"
+    ):
+        aliases = (*aliases, "agents_md")
+    return replace(
+        base,
+        name=name,
+        binary_override=base.binary,
+        agent_instructions_aliases=aliases,
+    )
+
+
 # Aliases resolve on the command line only; configuration uses canonical names
 _ALIASES: dict[str, str] = {
     alias: name for name, agent in _AGENTS.items() for alias in agent.aliases
@@ -292,13 +320,23 @@ def known_with_aliases() -> list[str]:
     ]
 
 
-def _check_name(name: str) -> str:
-    if name not in _AGENTS:
+def _check_name(name: str, info: ValidationInfo) -> str:
+    custom_names = (info.context or {}).get("custom_agent_names", set())
+    if name not in _AGENTS and name not in custom_names:
         raise unknown_name("agent", name, known_names())
     return name
 
 
 AgentName = Annotated[StrictStr, AfterValidator(_check_name)]
+
+
+def _check_type(name: str) -> str:
+    if name not in _AGENTS:
+        raise unknown_name("agent", name, known_names())
+    return name
+
+
+AgentType = Annotated[StrictStr, AfterValidator(_check_type)]
 
 
 @dataclass
@@ -310,6 +348,12 @@ class AgentSettings:
             description="Whether the agent is installed; `false` removes an agent enabled in a lower layer."
         ),
     ] = True
+    type: Annotated[
+        AgentType | None,
+        Field(
+            description="Base agent type for a custom agent; required when the entry name is not a supported agent."
+        ),
+    ] = None
     options: Annotated[
         dict[str, StrictBool],
         Field(
@@ -339,6 +383,7 @@ class AgentSettings:
 _ENV = "env"
 _EXTENSIONS = "extensions"
 _COMMAND = "command"
+_TYPE = "type"
 
 # pi and oh-my-pi are the agents whose extensions ask provisions
 EXTENSIONS_AGENTS = {"pi", "oh-my-pi"}
@@ -351,22 +396,38 @@ def _to_settings(value: object) -> object:
         env = {_ENV: value[_ENV]} if _ENV in value else {}
         extensions = {_EXTENSIONS: value[_EXTENSIONS]} if _EXTENSIONS in value else {}
         command = {_COMMAND: value[_COMMAND]} if _COMMAND in value else {}
+        agent_type = {_TYPE: value[_TYPE]} if _TYPE in value else {}
         options = {
             key: option
             for key, option in value.items()
-            if key not in (_ENV, _EXTENSIONS, _COMMAND)
+            if key not in (_ENV, _EXTENSIONS, _COMMAND, _TYPE)
         }
-        return {"options": options} | env | extensions | command
+        return {"options": options} | agent_type | env | extensions | command
     raise PydanticCustomError(
         "bool_or_table", "Input should be a valid boolean or table"
     )
 
 
+def _base_name(name: str, settings: AgentSettings, custom_types: dict[str, str]) -> str:
+    if settings.type is not None:
+        return settings.type
+    if name in _AGENTS:
+        return name
+    return custom_types.get(name, name)
+
+
 def _check_options(
-    entries: dict[str, AgentSettings],
+    entries: dict[str, AgentSettings], info: ValidationInfo
 ) -> dict[str, AgentSettings]:
+    custom_types = (info.context or {}).get("custom_agent_types", {})
     for name, settings in entries.items():
-        option_keys = _AGENTS[name].option_keys()
+        base_name = _base_name(name, settings, custom_types)
+        if base_name not in _AGENTS:
+            raise unknown_name("agent", name, known_names())
+        if name in _AGENTS and settings.type in (None, name):
+            option_keys = _AGENTS[name].option_keys()
+        else:
+            option_keys = resolve_custom(name, base_name).option_keys()
         unknown = sorted(key for key in settings.options if key not in option_keys)
         if unknown:
             raise unknown_options("agent", name, unknown, option_keys)
@@ -374,10 +435,12 @@ def _check_options(
 
 
 def _check_extensions(
-    entries: dict[str, AgentSettings],
+    entries: dict[str, AgentSettings], info: ValidationInfo
 ) -> dict[str, AgentSettings]:
+    custom_types = (info.context or {}).get("custom_agent_types", {})
     for name, settings in entries.items():
-        if name not in EXTENSIONS_AGENTS and settings.extensions:
+        base_name = _base_name(name, settings, custom_types)
+        if base_name not in EXTENSIONS_AGENTS and settings.extensions:
             raise PydanticCustomError(
                 "unsupported_extensions",
                 "extensions are only supported for the pi and oh-my-pi agents, "

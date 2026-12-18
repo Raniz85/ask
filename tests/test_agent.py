@@ -616,6 +616,61 @@ def test_loading_a_config_rejects_an_unknown_default_agent(tmp_path: Path) -> No
     ]
 
 
+def test_loading_a_config_accepts_a_custom_agent_based_on_a_known_agent(
+    tmp_path: Path,
+) -> None:
+    # given a custom agent name based on claude, including a custom default
+    toml = (
+        '[layers.base.agents]\ndefault = "claude_custom"\n'
+        "[layers.base.agents.claude_custom]\n"
+        'type = "claude"\n'
+        "agents_md = true\n"
+        "auth = true\n"
+        "skills = false\n"
+        "config = false\n"
+    )
+    flavors_dir = tmp_path / "flavors"
+    flavors_dir.mkdir()
+    (flavors_dir / "arch.toml").write_text('distribution = "arch"\n' + toml)
+
+    # when loading the configuration
+    cfg = config.load(flavors_dir)
+
+    # then the custom name and its base type are retained
+    agents = cfg.flavors["arch"].layers["base"].agents
+    assert agents.default == "claude_custom"
+    settings = agents.entries["claude_custom"]
+    assert settings.type == "claude"
+    assert settings.options == {
+        "agents_md": True,
+        "auth": True,
+        "skills": False,
+        "config": False,
+    }
+
+
+def test_loading_a_config_allows_later_layer_custom_agent_overrides(
+    tmp_path: Path,
+) -> None:
+    # given a custom agent in the base layer and an option override in another layer
+    toml = (
+        "[layers.base.agents.pi_custom]\n"
+        'type = "pi"\n'
+        "[layers.extra.agents.pi_custom]\n"
+        "auth = false\n"
+    )
+    flavors_dir = tmp_path / "flavors"
+    flavors_dir.mkdir()
+    (flavors_dir / "arch.toml").write_text('distribution = "arch"\n' + toml)
+
+    # when loading the configuration
+    cfg = config.load(flavors_dir)
+
+    # then the later layer can override options without repeating the base type
+    entries = cfg.flavors["arch"].layers["extra"].agents.entries
+    assert entries["pi_custom"].options == {"auth": False}
+
+
 def test_loading_a_config_reads_pi_extensions(tmp_path: Path) -> None:
     # given a layer declaring extensions for pi
     toml = (

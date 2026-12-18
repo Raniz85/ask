@@ -152,6 +152,7 @@ class LayerMatch:
 @dataclass
 class _MergedAgent:
     name: str
+    type: str | None = None
     options: dict[str, bool] = field(default_factory=dict)
     extensions: list[str] = field(default_factory=list)
     envs: list[Env] = field(default_factory=list)
@@ -276,6 +277,8 @@ class ResolvedManifest:
                     merged.pop(name, None)
                     continue
                 entry = merged.setdefault(name, _MergedAgent(name))
+                if settings.type is not None:
+                    entry.type = settings.type
                 entry.options.update(settings.options)
                 entry.extensions = list(
                     dict.fromkeys([*entry.extensions, *settings.extensions])
@@ -288,6 +291,31 @@ class ResolvedManifest:
     @property
     def agent_names(self) -> list[str]:
         return [entry.name for entry in self.merged_agents()]
+
+    def _custom_agent_type(self, name: str) -> str | None:
+        for layer in reversed(self._flavor_layers()):
+            settings = layer.agents.entries.get(name)
+            if settings is not None and settings.type is not None:
+                return settings.type
+        return None
+
+    def _entry_base_name(self, entry: _MergedAgent) -> str:
+        return entry.type or self._custom_agent_type(entry.name) or entry.name
+
+    @property
+    def agent_base_names(self) -> set[str]:
+        return {self._entry_base_name(entry) for entry in self.merged_agents()}
+
+    def resolve_agent(self, name: str) -> Agent | None:
+        entry = next(
+            (entry for entry in self.merged_agents() if entry.name == name), None
+        )
+        if entry is not None:
+            base_name = self._entry_base_name(entry)
+            if base_name != name:
+                return agent.resolve_custom(name, base_name)
+            return agent.resolve(name)
+        return agent.resolve_name(name)
 
     @property
     def default_agent(self) -> str | None:
@@ -325,7 +353,10 @@ class ResolvedManifest:
             )
         if command is None:
             command = ["${agent_binary}"]
-        binary = agent.resolve(name).binary
+        resolved_agent = self.resolve_agent(name)
+        if resolved_agent is None:
+            raise agent.AgentError(f"Unknown agent {name!r}.")
+        binary = resolved_agent.binary
         return [part.replace("${agent_binary}", binary) for part in command] + list(
             args
         )
@@ -344,15 +375,33 @@ class ResolvedManifest:
 
     @property
     def agents(self) -> list[Agent]:
-        return [agent.resolve(name) for name in self.agent_names]
+        resolved_agents = []
+        for name in self.agent_names:
+            resolved_agent = self.resolve_agent(name)
+            assert resolved_agent is not None
+            resolved_agents.append(resolved_agent)
+        return resolved_agents
 
     @property
     def agent_extensions(self) -> dict[str, list[str]]:
         extensions: dict[str, list[str]] = {}
         for entry in self.merged_agents():
-            if entry.name in agent.EXTENSIONS_AGENTS and entry.extensions:
+            if (
+                self._entry_base_name(entry) in agent.EXTENSIONS_AGENTS
+                and entry.extensions
+            ):
                 extensions[entry.name] = entry.extensions
         return extensions
+
+    def agent_extension_tracking_key(self, name: str) -> str:
+        entry = next(
+            (entry for entry in self.merged_agents() if entry.name == name), None
+        )
+        if entry is not None:
+            base_name = self._entry_base_name(entry)
+            if base_name != name:
+                return f"{name}@{base_name}"
+        return name
 
     @property
     def tool_managers(self) -> list[Mise]:
@@ -383,7 +432,8 @@ class ResolvedManifest:
     def agent_mounts(self, user: ResolvedUser) -> list[Mount]:
         mounts: list[Mount] = []
         for entry in self.merged_agents():
-            resolved_agent = agent.resolve(entry.name)
+            resolved_agent = self.resolve_agent(entry.name)
+            assert resolved_agent is not None
             mounts += resolved_agent.mounts_for(user, entry.options)
         return mounts
 

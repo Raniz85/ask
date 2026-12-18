@@ -1179,6 +1179,61 @@ def test_agents_resolves_each_configured_agent_name_in_order() -> None:
     assert agents == [claude_agent, other_agent]
 
 
+def test_custom_agent_inherits_its_base_agent_and_command() -> None:
+    # given a custom agent based on claude with its own command and options
+    resolved = _resolved(
+        {
+            "base": Layer(
+                agents=AgentTable(
+                    entries={
+                        "claude_custom": AgentSettings(
+                            type="claude",
+                            options={"agents_md": False},
+                            command=["${agent_binary}", "--bare"],
+                        )
+                    }
+                )
+            )
+        }
+    )
+
+    # when resolving the custom agent
+    resolved_agent = resolved.agents[0]
+
+    # then it keeps the custom name but uses claude's binary and packages
+    assert resolved_agent.name == "claude_custom"
+    assert resolved_agent.binary == "claude"
+    assert resolved_agent.packages_for("arch") == ["aur:claude-code"]
+    assert resolved.agent_command("claude_custom", ("--verbose",)) == [
+        "claude",
+        "--bare",
+        "--verbose",
+    ]
+
+
+def test_custom_agent_type_is_retained_by_later_layer_overrides() -> None:
+    # given a custom agent in the base layer and an option override in a later layer
+    resolved = _resolved(
+        {
+            "base": Layer(
+                agents=AgentTable(entries={"pi_custom": AgentSettings(type="pi")})
+            ),
+            "python": Layer(
+                agents=AgentTable(
+                    entries={"pi_custom": AgentSettings(options={"auth": False})}
+                )
+            ),
+        }
+    )
+
+    # when resolving the custom agent after merging the layers
+    resolved_agent = resolved.agents[0]
+
+    # then the later override retains the base type and binary
+    assert resolved_agent.binary == "pi"
+    assert resolved.agent_base_names == {"pi"}
+
+
 def test_default_agent_is_the_first_agent_without_an_explicit_default() -> None:
     # given two layers enabling agents, none naming a default
     resolved = _resolved(

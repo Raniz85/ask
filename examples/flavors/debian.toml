@@ -147,6 +147,15 @@ extensions = [
 # Same variables available as for overriding all agents above
 # command = ["${agent_binary}", "--model=mistral/glm-5.3-flash"]
 
+# Custom agent, based on one of the supported agents but with different options
+[layers.base.agents.claude_custom]
+type = "claude"
+agents_md = true
+auth = true
+skills = false
+config = false
+command = ["${agent_binary}", "--bare", "--model", "sonnet"]
+
 [[layers.base.files]]
 path = "~/.ssh/authorized_keys"
 content = """\

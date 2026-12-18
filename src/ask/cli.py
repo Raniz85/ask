@@ -386,7 +386,8 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
     if not entries:
         console.print("  (none)")
     for entry in entries:
-        resolved_agent = agents.resolve(entry.name)
+        resolved_agent = resolved.resolve_agent(entry.name)
+        assert resolved_agent is not None
         console.print(f"  {entry.name}")
         effective_options = {
             key: entry.options.get(key, True)
@@ -395,7 +396,7 @@ def _print_resolved(resolved: manifest.ResolvedManifest) -> None:
         console.print("    options:")
         for key, value in effective_options.items():
             console.print(f"      {key}: {_bool(value)}")
-        if entry.name in agents.EXTENSIONS_AGENTS:
+        if (entry.type or entry.name) in agents.EXTENSIONS_AGENTS:
             console.print("    extensions:")
             if entry.extensions:
                 for extension in entry.extensions:
@@ -595,9 +596,9 @@ def _converge_container(
     # Debian has no pi, omp, JetBrains IDE, or mise packages; install their
     # standalone binaries or tarballs. xwayland-satellite is built from source
     # when an IDE needs the X11 bridge.
-    if "pi" in resolved.agent_names and distribution == "debian":
+    if "pi" in resolved.agent_base_names and distribution == "debian":
         provisioner.provision_pi()
-    if "oh-my-pi" in resolved.agent_names and distribution == "debian":
+    if "oh-my-pi" in resolved.agent_base_names and distribution == "debian":
         provisioner.provision_oh_my_pi()
     if distribution == "debian":
         if any(isinstance(ide, ides.JetbrainsIde) for ide in resolved.ides):
@@ -609,7 +610,9 @@ def _converge_container(
 
     # Provision agent extensions once their binaries are installed
     for agent_name, extensions in resolved.agent_extensions.items():
-        binary = agents.resolve(agent_name).binary
+        resolved_agent = resolved.resolve_agent(agent_name)
+        assert resolved_agent is not None
+        binary = resolved_agent.binary
         provisioner.provision_pi_extensions(user, extensions, binary=binary)
 
     # Provision systemd services
@@ -620,7 +623,7 @@ def _converge_container(
     # Remove extensions previous converges installed that the configuration
     # no longer lists, then record the desired ones
     tracked_extensions = [
-        f"{name}:{extension}"
+        f"{resolved.agent_extension_tracking_key(name)}:{extension}"
         for name, extensions in resolved.agent_extensions.items()
         for extension in extensions
     ]
@@ -628,8 +631,15 @@ def _converge_container(
         container.get_managed_extensions(), tracked_extensions
     )
     for tracked_extension in stale_extensions:
-        agent_name, _, extension = tracked_extension.partition(":")
-        binary = agents.resolve(agent_name).binary
+        tracked_agent, _, extension = tracked_extension.partition(":")
+        agent_name, separator, base_name = tracked_agent.rpartition("@")
+        if separator:
+            # Custom tracking keys retain their base type after the agent is removed.
+            resolved_agent = agents.resolve_custom(agent_name, base_name)
+        else:
+            resolved_agent = resolved.resolve_agent(tracked_agent)
+        assert resolved_agent is not None
+        binary = resolved_agent.binary
         provisioner.remove_pi_extensions(user, [extension], binary=binary)
     container.set_managed_extensions(tracked_extensions)
 
@@ -749,11 +759,15 @@ def agent(
             raise agents.AgentError(
                 "No agents configured in the flavour layers that apply to this project."
             )
-    resolved_agent = agents.resolve_name(name)
+    resolved_agent = resolved.resolve_agent(name)
     if resolved_agent is None:
-        raise agents.AgentError(
-            f"Unknown agent {name!r} {problems.known(agents.known_with_aliases())}."
-        )
+        custom_names = [
+            agent_name
+            for agent_name in resolved.agent_names
+            if agent_name not in agents.known_names()
+        ]
+        known = [*agents.known_with_aliases(), *custom_names]
+        raise agents.AgentError(f"Unknown agent {name!r} {problems.known(known)}.")
     _exec_in_container(
         project_dir,
         resolved,
@@ -764,6 +778,7 @@ def agent(
         create_missing,
         converge_changed,
         required_binary=resolved_agent.binary,
+        required_agent=resolved_agent.name,
     )
 
 
@@ -952,7 +967,7 @@ def resolve_shortcut(name: str, args: Sequence[str] = ()) -> _Shortcut | None:
     cwd = Path.cwd()
     project_dir = validation.find_project_dir(cwd)
     resolved = _resolve_project(project_dir)
-    agent_match = agents.resolve_name(name) is not None
+    agent_match = resolved.resolve_agent(name) is not None
     ide_match = ides.resolve_name(name) is not None
     invocation = _ContainerInvocation(project_dir, resolved, cwd, resolved.instance_env)
     try:
@@ -1251,19 +1266,26 @@ def _exec_in_container(
     create_missing: bool,
     converge_changed: bool | None,
     required_binary: str | None = None,
+    required_agent: str | None = None,
 ) -> None:
     user = config.resolve_user(resolved.flavor)
     container = _converged_container(
         project_dir, resolved, create_missing, converge_changed
     )
     if required_binary is not None and not container.is_installed(required_binary):
-        if required_binary in resolved.agent_names:
+        agent_name = required_agent or required_binary
+        enabled = (
+            required_agent in resolved.agent_names
+            if required_agent is not None
+            else required_binary in resolved.agent_names
+        )
+        if enabled:
             raise agents.AgentError(
-                f"Agent {required_binary!r} is not installed in the ask. "
+                f"Agent {agent_name!r} is not installed in the ask. "
                 "Converge the ask to install it: `ask converge`."
             )
         raise agents.AgentError(
-            f"Agent {required_binary!r} is not enabled in the flavour layers "
+            f"Agent {agent_name!r} is not enabled in the flavour layers "
             "that apply to this project."
         )
     _record_invocation(container)

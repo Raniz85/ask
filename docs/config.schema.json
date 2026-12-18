@@ -347,6 +347,19 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Base agent type for a custom agent; required when the entry name is not a supported agent.",
+          "title": "Type"
+        },
         "options": {
           "additionalProperties": {
             "type": "boolean"
@@ -408,14 +421,7 @@
           "anyOf": [
             {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "mistral-vibe",
-                "oh-my-pi",
-                "opencode",
-                "pi"
-              ]
+              "description": "A supported agent name or a custom agent name declared in a layer."
             },
             {
               "type": "null"
@@ -440,6 +446,22 @@
           "description": "Environment variables shared by all agents in the layer.",
           "title": "Env",
           "type": "object"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+          "title": "Command"
         },
         "claude": {
           "anyOf": [
@@ -472,6 +494,33 @@
                   },
                   "title": "Extensions",
                   "type": "array"
+                },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
                 },
                 "auth": {
                   "type": "boolean"
@@ -522,6 +571,33 @@
                   "title": "Extensions",
                   "type": "array"
                 },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
+                },
                 "agents_md": {
                   "type": "boolean"
                 },
@@ -570,6 +646,33 @@
                   },
                   "title": "Extensions",
                   "type": "array"
+                },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
                 },
                 "agents_md": {
                   "type": "boolean"
@@ -620,6 +723,33 @@
                   "title": "Extensions",
                   "type": "array"
                 },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
+                },
                 "agents_md": {
                   "type": "boolean"
                 },
@@ -668,6 +798,33 @@
                   },
                   "title": "Extensions",
                   "type": "array"
+                },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
                 },
                 "agents_md": {
                   "type": "boolean"
@@ -718,6 +875,33 @@
                   "title": "Extensions",
                   "type": "array"
                 },
+                "command": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                  "title": "Command"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "mistral-vibe",
+                    "oh-my-pi",
+                    "opencode",
+                    "pi"
+                  ]
+                },
                 "auth": {
                   "type": "boolean"
                 },
@@ -736,7 +920,406 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "claude"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "claude_md": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "codex"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "mistral-vibe"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "oh-my-pi"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "opencode"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "env": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "description": "Environment variables shared by all agents in the layer.",
+                "title": "Env",
+                "type": "object"
+              },
+              "extensions": {
+                "description": "Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Extensions",
+                "type": "array"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+                "title": "Command"
+              },
+              "type": {
+                "type": "string",
+                "const": "pi"
+              },
+              "agents_md": {
+                "type": "boolean"
+              },
+              "auth": {
+                "type": "boolean"
+              },
+              "config": {
+                "type": "boolean"
+              },
+              "skills": {
+                "type": "boolean"
+              },
+              "system_md": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      }
     },
     "FlavorWhen": {
       "additionalProperties": false,

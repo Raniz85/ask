@@ -45,6 +45,8 @@ def _layer(name: str, layer: Layer) -> dict[str, object]:
     for settings in agents["entries"].values():
         settings.pop("env")
         settings.pop("command")
+        if settings.get("type") is None:
+            settings.pop("type", None)
     return {"name": name, **dumped}
 
 

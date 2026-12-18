@@ -235,31 +235,56 @@ def _toml_agent_table(defs: dict) -> None:
     default = table["properties"]["default"]
     for choice in default["anyOf"]:
         if choice.get("type") == "string":
-            choice["enum"] = agent.known_names()
+            choice.pop("enum", None)
+            choice["description"] = (
+                "A supported agent name or a custom agent name declared in a layer."
+            )
     env = table["properties"]["env"]
+    command = defs["AgentSettings"]["properties"]["command"]
     extensions = defs["AgentSettings"]["properties"]["extensions"]
-    properties = {"default": default, "env": env}
-    for name in agent.known_names():
-        options = {
-            key: {"type": "boolean"}
-            for key in sorted(agent.resolve(name).option_keys())
-        }
-        settings = {
-            "type": "object",
-            "properties": {
-                "env": env,
-                "extensions": extensions,
-                **options,
+    common = {"env": env, "extensions": extensions, "command": command}
+
+    def settings_schema(base_name: str, *, custom: bool) -> dict:
+        resolved = agent.resolve(base_name)
+        option_keys = set(resolved.option_keys())
+        if (
+            custom
+            and resolved.agent_instructions_path is not None
+            and resolved.agent_instructions_key != "agents_md"
+        ):
+            option_keys.add("agents_md")
+        properties = {
+            **common,
+            "type": {
+                "type": "string",
+                **({"const": base_name} if custom else {"enum": agent.known_names()}),
             },
+            **{key: {"type": "boolean"} for key in sorted(option_keys)},
+        }
+        schema = {
+            "type": "object",
+            "properties": properties,
             "additionalProperties": False,
         }
-        properties[name] = {"anyOf": [{"type": "boolean"}, settings]}
+        if custom:
+            schema["required"] = ["type"]
+        return schema
+
+    properties = {"default": default, "env": env, "command": command}
+    for name in agent.known_names():
+        properties[name] = {
+            "anyOf": [{"type": "boolean"}, settings_schema(name, custom=False)]
+        }
     defs["AgentTable"] = {
         "title": "AgentTable",
         "description": "Agents to enable in the layer, plus shared defaults and environment.",
         "type": "object",
         "properties": properties,
-        "additionalProperties": False,
+        "additionalProperties": {
+            "anyOf": [
+                settings_schema(name, custom=True) for name in agent.known_names()
+            ]
+        },
     }
 
 
@@ -388,6 +413,11 @@ def sections() -> dict[str, str]:
                 "_Agent options:_",
                 "",
                 *_agent_options(),
+                "",
+                (
+                    'Custom agents use `type = "<supported-agent>"` with a custom table key. '
+                    "They also accept `agents_md` as an alias for the base agent's instructions option."
+                ),
             ]
         ),
     }

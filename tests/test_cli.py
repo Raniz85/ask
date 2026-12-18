@@ -323,6 +323,35 @@ def test_agent_specific_command_overrides_the_global_command(tmp_path: Path) -> 
     )
 
 
+def test_custom_agent_launches_its_base_binary_with_its_own_command(
+    tmp_path: Path,
+) -> None:
+    # given a custom agent based on claude with a command override
+    layer = (
+        "[layers.base.agents.claude_custom]\n"
+        'type = "claude"\n'
+        "agents_md = true\n"
+        "auth = true\n"
+        "skills = false\n"
+        "config = false\n"
+        'command = ["${agent_binary}", "--bare", "--model", "sonnet"]\n'
+    )
+
+    # when launching the custom name with additional arguments
+    project_dir, container = _run_in_project(
+        tmp_path, lambda: agent("claude_custom", "--verbose"), layer=layer
+    )
+
+    # then the base binary runs with the custom command and arguments
+    container.exec_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        ["claude", "--bare", "--model", "sonnet", "--verbose"],
+        env=_USER_ENV,
+    )
+
+
 def test_variables_ask_sets_win_over_configured_ones(tmp_path: Path) -> None:
     # given a layer setting HOME for the instance
     # when entering the project's container
@@ -1161,6 +1190,41 @@ def test_converge_provisions_the_resolved_pi_extensions(tmp_path: Path) -> None:
     )
 
 
+def test_converge_provisions_extensions_for_a_custom_agent(tmp_path: Path) -> None:
+    # given a custom pi agent with an extension
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + '[layers.base.agents.pi_custom]\ntype = "pi"\nextensions = ["npm:@foo/bar"]\n'
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when converging the project
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+        container.get_managed_extensions.return_value = []
+
+        converge()
+
+    # then the extension uses pi's binary and retains the custom type in its tracking key
+    provisioner_cls.return_value.provision_pi_extensions.assert_called_once_with(
+        ANY, ["npm:@foo/bar"], binary="pi"
+    )
+    container.set_managed_extensions.assert_called_once_with(
+        ["pi_custom@pi:npm:@foo/bar"]
+    )
+
+
 def test_converge_does_not_provision_pi_extensions_without_any(tmp_path: Path) -> None:
     # given a project directory, and a config enabling pi without extensions
     project_dir = tmp_path / "my-project"
@@ -1555,6 +1619,39 @@ def test_converge_removes_stale_omp_extensions_with_the_omp_binary(
         ANY, ["npm:@foo/old"], binary="omp"
     )
     container.set_managed_extensions.assert_called_once_with(["oh-my-pi:npm:@foo/keep"])
+
+
+def test_converge_removes_extensions_after_a_custom_agent_is_removed(
+    tmp_path: Path,
+) -> None:
+    # given a container tracking an extension for a custom agent no longer configured
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR + "[layers.base]\n" + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when converging the project
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli.provision.Provisioner") as provisioner_cls,
+        patch("ask.cli.provision.AurBuilder"),
+    ):
+        container = container_cls.return_value
+        container.get_managed_packages.return_value = []
+        container.get_managed_extensions.return_value = ["pi_custom@pi:npm:@foo/old"]
+
+        converge()
+
+    # then the base type in the tracking key is enough to remove it with pi
+    provisioner_cls.return_value.remove_pi_extensions.assert_called_once_with(
+        ANY, ["npm:@foo/old"], binary="pi"
+    )
+    container.set_managed_extensions.assert_called_once_with([])
 
 
 def test_converge_does_not_install_pi_standalone_on_arch(tmp_path: Path) -> None:
@@ -4799,6 +4896,75 @@ def test_agent_raises_a_clear_error_when_the_agent_is_not_configured(
 
     # then the error says the agent is not enabled in the flavour layers
     # rather than suggesting that converging will install it
+    assert str(error.value) == (
+        "Agent 'claude' is not enabled in the flavour layers that apply to this project."
+    )
+    container.is_installed.assert_called_once_with("claude")
+    container.exec_command.assert_not_called()
+
+
+def test_custom_agent_not_installed_error_uses_its_configured_name(
+    tmp_path: Path,
+) -> None:
+    # given a configured custom claude agent whose binary is missing
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + '[layers.base.agents.claude_custom]\ntype = "claude"\n'
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when launching the custom agent without its binary installed
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        pytest.raises(AgentError) as error,
+    ):
+        container = container_cls.return_value
+        container.is_installed.return_value = False
+
+        agent("claude_custom")
+
+    # then the error names the configured agent while checking the base binary
+    assert str(error.value) == (
+        "Agent 'claude_custom' is not installed in the ask. "
+        "Converge the ask to install it: `ask converge`."
+    )
+    container.is_installed.assert_called_once_with("claude")
+    container.exec_command.assert_not_called()
+
+
+def test_unconfigured_builtin_sharing_a_custom_binary_is_not_enabled(
+    tmp_path: Path,
+) -> None:
+    # given a custom claude agent enabled without the built-in claude entry
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text("")
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(
+        _FLAVOR
+        + '[layers.base.agents.claude_custom]\ntype = "claude"\n'
+        + '[user]\nname = "raniz"\nuid = 1000\n'
+    )
+
+    # when launching the unconfigured built-in with its binary missing
+    with (
+        patch("ask.cli.Path.cwd", return_value=project_dir),
+        patch("ask.cli.config.default_dir", return_value=config_path.parent),
+        patch("ask.cli.incus.Container") as container_cls,
+        pytest.raises(AgentError) as error,
+    ):
+        container = container_cls.return_value
+        container.is_installed.return_value = False
+
+        agent("claude")
+
+    # then the shared binary does not make the built-in appear enabled
     assert str(error.value) == (
         "Agent 'claude' is not enabled in the flavour layers that apply to this project."
     )

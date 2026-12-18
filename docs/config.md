@@ -236,6 +236,7 @@ _Per-agent settings (`[layers.<layer>.agents.<name>]`, or `true`/`false` shortha
 | Key          | Type                       | Required | Description                                                                                                                                                                          |
 | ------------ | -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `enabled`    | boolean                    | no       | Whether the agent is installed; `false` removes an agent enabled in a lower layer. Defaults to `true`.                                                                               |
+| `type`       | string                     | no       | Base agent type for a custom agent; required when the entry name is not a supported agent. Defaults to `null`.                                                                       |
 | `options`    | table of boolean           | no       | Per-agent options, e.g. `auth = false` skips mounting the agent's credentials.                                                                                                       |
 | `extensions` | list                       | no       | Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.                             |
 | `env`        | table of string or boolean | no       | Environment variables for this agent; `false` unsets the variable.                                                                                                                   |
@@ -258,5 +259,7 @@ _Agent options:_
 - `oh-my-pi`: `agents_md`, `auth`, `config`, `skills`
 - `opencode`: `agents_md`, `auth`, `config`, `skills`
 - `pi`: `auth`, `config`, `skills`, `system_md`
+
+Custom agents use `type = "<supported-agent>"` with a custom table key. They also accept `agents_md` as an alias for the base agent's instructions option.
 
 <!-- /ask:gen -->
