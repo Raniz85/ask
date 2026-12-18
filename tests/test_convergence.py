@@ -228,6 +228,35 @@ def test_effective_configuration_ignores_agent_environment_variables(
     assert configurations[0] == configurations[1]
 
 
+def test_effective_configuration_ignores_agent_commands(tmp_path: Path) -> None:
+    # given flavours that differ only in their global and agent-specific commands
+    def flavor(command: list[str]) -> Flavor:
+        return Flavor(
+            distribution="arch",
+            layers={
+                "base": Layer(
+                    agents=AgentTable(
+                        command=command,
+                        entries={"claude": AgentSettings(command=command)},
+                    )
+                )
+            },
+        )
+
+    # when building the effective configuration for both
+    configurations = (
+        effective_configuration(
+            ResolvedManifest(Manifest(), flavor(["wrapper-a"]), "test", tmp_path)
+        ),
+        effective_configuration(
+            ResolvedManifest(Manifest(), flavor(["wrapper-b"]), "test", tmp_path)
+        ),
+    )
+
+    # then they are identical, as commands only matter when an agent is launched
+    assert configurations[0] == configurations[1]
+
+
 def test_effective_configuration_changes_with_instance_environment_variables(
     tmp_path: Path,
 ) -> None:

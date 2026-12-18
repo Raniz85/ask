@@ -233,20 +233,22 @@ Known unit states: `disabled`, `enabled`, `masked`.
 
 _Per-agent settings (`[layers.<layer>.agents.<name>]`, or `true`/`false` shorthand):_
 
-| Key          | Type                       | Required | Description                                                                                                                                              |
-| ------------ | -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`    | boolean                    | no       | Whether the agent is installed; `false` removes an agent enabled in a lower layer. Defaults to `true`.                                                   |
-| `options`    | table of boolean           | no       | Per-agent options, e.g. `auth = false` skips mounting the agent's credentials.                                                                           |
-| `extensions` | list                       | no       | Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge. |
-| `env`        | table of string or boolean | no       | Environment variables for this agent; `false` unsets the variable.                                                                                       |
+| Key          | Type                       | Required | Description                                                                                                                                                                          |
+| ------------ | -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`    | boolean                    | no       | Whether the agent is installed; `false` removes an agent enabled in a lower layer. Defaults to `true`.                                                                               |
+| `options`    | table of boolean           | no       | Per-agent options, e.g. `auth = false` skips mounting the agent's credentials.                                                                                                       |
+| `extensions` | list                       | no       | Extensions for the agent to install; only `pi` and `oh-my-pi` support extensions. Extensions removed from the configuration are uninstalled on converge.                             |
+| `env`        | table of string or boolean | no       | Environment variables for this agent; `false` unsets the variable.                                                                                                                   |
+| `command`    | list                       | no       | Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`]. Defaults to `null`. |
 
 _Layer-level agent table (`[layers.<layer>.agents]`):_
 
-| Key       | Type                       | Required | Description                                                                                  |
-| --------- | -------------------------- | -------- | -------------------------------------------------------------------------------------------- |
-| `default` | string                     | no       | Agent launched by bare `ask agent`; defaults to the first enabled agent. Defaults to `null`. |
-| `env`     | table of string or boolean | no       | Environment variables shared by all agents in the layer.                                     |
-| `entries` | table of table             | no       | Agent name to settings; each value may also be a bare `true`/`false` for defaults.           |
+| Key       | Type                       | Required | Description                                                                                                                                                                                              |
+| --------- | -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default` | string                     | no       | Agent launched by bare `ask agent`; defaults to the first enabled agent. Defaults to `null`.                                                                                                             |
+| `env`     | table of string or boolean | no       | Environment variables shared by all agents in the layer.                                                                                                                                                 |
+| `command` | list                       | no       | Command template shared by all agents in the layer; `${agent_binary}` is replaced with each agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`]. Defaults to `null`. |
+| `entries` | table of table             | no       | Agent name to settings; each value may also be a bare `true`/`false` for defaults.                                                                                                                       |
 
 _Agent options:_
 

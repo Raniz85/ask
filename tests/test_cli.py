@@ -290,6 +290,39 @@ def test_agent_runs_with_the_agent_environment_variables(tmp_path: Path) -> None
     )
 
 
+def test_agent_runs_with_a_global_command_override(tmp_path: Path) -> None:
+    # given a layer overriding the command for every agent
+    layer = 'agents = { command = ["my-wrapper", "${agent_binary}"], claude = true }\n'
+
+    # when launching claude with additional arguments
+    project_dir, container = _run_in_project(
+        tmp_path, lambda: agent("claude", "--verbose"), layer=layer
+    )
+
+    # then the wrapper runs the agent binary followed by the CLI arguments
+    container.exec_command.assert_called_once_with(
+        1000, 1000, project_dir, ["my-wrapper", "claude", "--verbose"], env=_USER_ENV
+    )
+
+
+def test_agent_specific_command_overrides_the_global_command(tmp_path: Path) -> None:
+    # given global and agent-specific command overrides
+    layer = (
+        'agents = { command = ["my-wrapper", "${agent_binary}"], '
+        'oh-my-pi = { command = ["${agent_binary}", "--model=test"] } }\n'
+    )
+
+    # when launching oh-my-pi with additional arguments
+    project_dir, container = _run_in_project(
+        tmp_path, lambda: agent("oh-my-pi", "--verbose"), layer=layer
+    )
+
+    # then the agent-specific template wins and uses its actual binary name
+    container.exec_command.assert_called_once_with(
+        1000, 1000, project_dir, ["omp", "--model=test", "--verbose"], env=_USER_ENV
+    )
+
+
 def test_variables_ask_sets_win_over_configured_ones(tmp_path: Path) -> None:
     # given a layer setting HOME for the instance
     # when entering the project's container

@@ -116,6 +116,12 @@ env.GIT_COMMITTER_EMAIL = "agent@mydomain.com"
 env.GIT_AUTHOR_NAME = "My autonumous agent"
 env.GIT_AUTHOR_EMAIL = "agent@mydomain.com"
 
+# Override command for all agents
+# Available variables:
+# * agent_binary The binary of the agent
+# command = ["my-wrapper", "${agent_binary}"]
+# defaults to ["${agent_binary}"]
+
 # Or with full options (defaults shown)
 claude = { claude_md = true, auth = true, skills = true, config = true }
 opencode = { agents_md = true, auth = true, skills = true, config = true }
@@ -138,6 +144,9 @@ config = true
 extensions = [
   "modern-web-guidance",
 ]
+# Override command for this agent
+# Same variables available as for overriding all agents above
+# command = ["${agent_binary}", "--model=mistral/glm-5.3-flash"]
 
 [[layers.base.files]]
 path = "~/.ssh/authorized_keys"

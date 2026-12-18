@@ -328,10 +328,17 @@ class AgentSettings:
             description="Environment variables for this agent; `false` unsets the variable."
         ),
     ] = field(default_factory=dict)
+    command: Annotated[
+        list[StrictStr] | None,
+        Field(
+            description="Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`]."
+        ),
+    ] = None
 
 
 _ENV = "env"
 _EXTENSIONS = "extensions"
+_COMMAND = "command"
 
 # pi and oh-my-pi are the agents whose extensions ask provisions
 EXTENSIONS_AGENTS = {"pi", "oh-my-pi"}
@@ -343,12 +350,13 @@ def _to_settings(value: object) -> object:
     if isinstance(value, dict):
         env = {_ENV: value[_ENV]} if _ENV in value else {}
         extensions = {_EXTENSIONS: value[_EXTENSIONS]} if _EXTENSIONS in value else {}
+        command = {_COMMAND: value[_COMMAND]} if _COMMAND in value else {}
         options = {
             key: option
             for key, option in value.items()
-            if key not in (_ENV, _EXTENSIONS)
+            if key not in (_ENV, _EXTENSIONS, _COMMAND)
         }
-        return {"options": options} | env | extensions
+        return {"options": options} | env | extensions | command
     raise PydanticCustomError(
         "bool_or_table", "Input should be a valid boolean or table"
     )
@@ -395,6 +403,12 @@ class AgentTable:
         Env,
         Field(description="Environment variables shared by all agents in the layer."),
     ] = field(default_factory=dict)
+    command: Annotated[
+        list[StrictStr] | None,
+        Field(
+            description="Command template shared by all agents in the layer; `${agent_binary}` is replaced with each agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`]."
+        ),
+    ] = None
     entries: Annotated[
         dict[AgentName, Annotated[AgentSettings, BeforeValidator(_to_settings)]],
         AfterValidator(_check_options),
@@ -405,7 +419,7 @@ class AgentTable:
     ] = field(default_factory=dict)
 
 
-_RESERVED_KEYS = {"default", _ENV}
+_RESERVED_KEYS = {"default", _ENV, _COMMAND}
 
 
 def to_table(value: object) -> object:

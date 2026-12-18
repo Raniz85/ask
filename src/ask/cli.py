@@ -757,7 +757,7 @@ def agent(
     _exec_in_container(
         project_dir,
         resolved,
-        [resolved_agent.binary, *args],
+        resolved.agent_command(resolved_agent.name, args),
         cwd,
         resolved.agent_env(resolved_agent.name),
         gui,

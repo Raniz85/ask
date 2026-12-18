@@ -1263,6 +1263,51 @@ def test_instance_env_merges_layers_then_the_manifest() -> None:
     assert env == {"EDITOR": "nvim", "LANG": "C.UTF-8"}
 
 
+def test_agent_command_uses_the_last_template_at_each_scope() -> None:
+    # given global and agent-specific commands across two layers
+    resolved = _resolved(
+        {
+            "base": Layer(
+                agents=AgentTable(
+                    command=["base-wrapper", "${agent_binary}"],
+                    entries={
+                        "claude": AgentSettings(
+                            command=["base-specific", "${agent_binary}"]
+                        ),
+                        "pi": AgentSettings(command=["base-pi", "${agent_binary}"]),
+                        "codex": AgentSettings(),
+                    },
+                )
+            ),
+            "python": Layer(
+                agents=AgentTable(
+                    command=["python-wrapper", "${agent_binary}"],
+                    entries={
+                        "claude": AgentSettings(
+                            command=["python-specific", "${agent_binary}"]
+                        ),
+                        "pi": AgentSettings(),
+                        "codex": AgentSettings(),
+                    },
+                )
+            ),
+        }
+    )
+
+    # when resolving each agent's command
+    command = resolved.agent_command
+
+    # then later templates win within each scope, and a specific template wins
+    # over a global template from a later layer
+    assert command("claude", ("--verbose",)) == [
+        "python-specific",
+        "claude",
+        "--verbose",
+    ]
+    assert command("pi", ()) == ["base-pi", "pi"]
+    assert command("codex", ()) == ["python-wrapper", "codex"]
+
+
 def test_agent_env_layers_every_agent_and_the_agent_over_the_instance() -> None:
     # given variables set for the instance, every agent and one agent, across
     # two layers

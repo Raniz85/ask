@@ -12,10 +12,12 @@ from ask.agent import (
     OhMyPi,
     OpenCode,
     Pi,
+    _to_settings,
     known_names,
     known_with_aliases,
     resolve,
     resolve_name,
+    to_table,
 )
 from ask.config import ConfigError
 from ask.incus import Mount
@@ -271,6 +273,30 @@ def test_known_with_aliases_lists_each_agents_aliases() -> None:
         "opencode",
         "pi",
     ]
+
+
+def test_to_table_separates_the_shared_command_from_agent_entries() -> None:
+    # given a layer declaring a command for every agent
+    table = to_table({"command": ["wrapper", "${agent_binary}"], "claude": True})
+
+    # then the command is a layer-level setting, not another agent entry
+    assert table == {
+        "command": ["wrapper", "${agent_binary}"],
+        "entries": {"claude": True},
+    }
+
+
+def test_to_settings_separates_the_agent_command_from_boolean_options() -> None:
+    # given an agent declaring its own command alongside a boolean option
+    settings = _to_settings(
+        {"command": ["${agent_binary}", "--model=test"], "auth": False}
+    )
+
+    # then the command is read separately from the boolean options
+    assert settings == {
+        "options": {"auth": False},
+        "command": ["${agent_binary}", "--model=test"],
+    }
 
 
 def test_apt_repositories_for_returns_them_only_on_debian() -> None:

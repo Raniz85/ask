@@ -155,6 +155,7 @@ class _MergedAgent:
     options: dict[str, bool] = field(default_factory=dict)
     extensions: list[str] = field(default_factory=list)
     envs: list[Env] = field(default_factory=list)
+    command: list[str] | None = None
 
 
 @dataclass
@@ -280,6 +281,8 @@ class ResolvedManifest:
                     dict.fromkeys([*entry.extensions, *settings.extensions])
                 )
                 entry.envs.append(settings.env)
+                if settings.command is not None:
+                    entry.command = settings.command
         return list(merged.values())
 
     @property
@@ -305,6 +308,27 @@ class ResolvedManifest:
     @property
     def instance_env(self) -> dict[str, str]:
         return env.merge(layer.env for layer in self._configured_layers())
+
+    def agent_command(self, name: str, args: tuple[str, ...]) -> list[str]:
+        entry = next(
+            (entry for entry in self.merged_agents() if entry.name == name), None
+        )
+        command = entry.command if entry is not None else None
+        if command is None:
+            command = next(
+                (
+                    layer.agents.command
+                    for layer in reversed(self._flavor_layers())
+                    if layer.agents.command is not None
+                ),
+                None,
+            )
+        if command is None:
+            command = ["${agent_binary}"]
+        binary = agent.resolve(name).binary
+        return [part.replace("${agent_binary}", binary) for part in command] + list(
+            args
+        )
 
     def agent_env(self, name: str) -> dict[str, str]:
         own_envs = next(

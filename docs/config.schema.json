@@ -378,6 +378,22 @@
           "description": "Environment variables for this agent; `false` unsets the variable.",
           "title": "Env",
           "type": "object"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Command template for this agent; `${agent_binary}` is replaced with the agent's binary and command-line arguments are appended. Defaults to [`${agent_binary}`].",
+          "title": "Command"
         }
       },
       "title": "AgentSettings",
@@ -924,6 +940,7 @@
             "elvish",
             "fish",
             "ksh",
+            "nu",
             "tcsh",
             "zsh"
           ]
@@ -1002,6 +1019,28 @@
               "type": "boolean"
             },
             "profile": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "nu"
+            },
+            "autoload": {
+              "type": "boolean"
+            },
+            "config": {
+              "type": "boolean"
+            },
+            "env": {
               "type": "boolean"
             }
           },
