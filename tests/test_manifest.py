@@ -164,7 +164,18 @@ def test_load_reads_make_from_toml(tmp_path: Path) -> None:
     assert manifest == Manifest(tool_runners=["make"])
 
 
-@pytest.mark.parametrize("name", ["task"])
+def test_load_reads_task_from_toml(tmp_path: Path) -> None:
+    # given a manifest file opting into Task
+    manifest_path = _manifest_file(tmp_path, 'tool_runners = ["task"]\n')
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then task is accepted as a tool runner
+    assert manifest == Manifest(tool_runners=["task"])
+
+
+@pytest.mark.parametrize("name", ["unknown"])
 def test_load_rejects_unsupported_tool_runners(tmp_path: Path, name: str) -> None:
     # given a manifest file opting into an unsupported tool runner
     manifest_path = _manifest_file(tmp_path, f'tool_runners = ["{name}"]\n')
@@ -175,7 +186,7 @@ def test_load_rejects_unsupported_tool_runners(tmp_path: Path, name: str) -> Non
 
     # then all supported runners are reported as known
     assert error.value.problems == [
-        f"tool_runners.0: unknown tool runner {name!r} (known: just, make)"
+        f"tool_runners.0: unknown tool runner {name!r} (known: just, make, task)"
     ]
 
 
@@ -1653,6 +1664,17 @@ def test_tool_runners_enables_make_from_the_manifest() -> None:
 
     # then the registered Make runner is enabled
     assert tool_runners == [tool_runner.resolve("make")]
+
+
+def test_tool_runners_enables_task_from_the_manifest() -> None:
+    # given a manifest opting into Task
+    resolved = _resolved({}, Manifest(tool_runners=["task"]))
+
+    # when resolving the enabled tool runners
+    tool_runners = resolved.tool_runners
+
+    # then the registered Task runner is enabled
+    assert tool_runners == [tool_runner.resolve("task")]
 
 
 def test_tool_runners_preserves_configuration_order_and_deduplicates() -> None:

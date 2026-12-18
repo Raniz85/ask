@@ -39,6 +39,27 @@ class Just:
         return ["just", "--ceiling", str(project_dir), name, *args]
 
 
+@dataclass(frozen=True)
+class Task:
+    name: str = "task"
+
+    def resolve(
+        self,
+        name: str,
+        args: Sequence[str],
+        project_dir: Path,
+        capture: CaptureCommand,
+    ) -> list[str] | None:
+        if name.startswith("-") or "=" in name:
+            return None
+        discovery = capture(
+            ["task", "--dir", str(project_dir), "--list-all", "--silent"]
+        )
+        if discovery.returncode != 0 or name not in discovery.stdout.splitlines():
+            return None
+        return ["task", "--dir", str(project_dir), name, "--", *args]
+
+
 def _make_header(line: str) -> tuple[str, str] | None:
     """Return a database target name and its prerequisites, if line is a header."""
     if not line or line[0].isspace() or line.startswith("#"):
@@ -204,6 +225,7 @@ class Make:
 _TOOL_RUNNERS: dict[str, ToolRunner] = {
     "just": Just(),
     "make": Make(),
+    "task": Task(),
 }
 
 

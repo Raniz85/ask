@@ -5,7 +5,8 @@ import pytest
 from pydantic_core import PydanticCustomError
 
 from ask import tool_runner
-from ask.tool_runner import Just, Make
+from ask.incus import IncusError
+from ask.tool_runner import Just, Make, Task
 
 _MAKE_FINISHED = "# Finished Make data base on Fri Dec 18 07:00:44 2026\n"
 _MAKE_DATABASE = (
@@ -118,14 +119,20 @@ def _make() -> tool_runner.ToolRunner:
     return tool_runner.resolve("make")
 
 
-def test_registry_contains_just_and_make() -> None:
-    assert tool_runner.known_names() == ["just", "make"]
+def _task() -> tool_runner.ToolRunner:
+    return tool_runner.resolve("task")
+
+
+def test_registry_contains_just_make_and_task() -> None:
+    assert tool_runner.known_names() == ["just", "make", "task"]
     assert tool_runner.resolve("just") == Just()
     assert tool_runner.resolve("make") == Make()
+    assert tool_runner.resolve("task") == Task()
     assert tool_runner.check_name("make") == "make"
+    assert tool_runner.check_name("task") == "task"
 
 
-@pytest.mark.parametrize("name", ["task"])
+@pytest.mark.parametrize("name", ["unknown"])
 def test_check_name_rejects_unsupported_runners(name: str) -> None:
     with pytest.raises(PydanticCustomError, match="unknown tool runner"):
         tool_runner.check_name(name)
@@ -214,6 +221,166 @@ def test_just_propagates_capture_infrastructure_errors(tmp_path: Path) -> None:
 
     # then the infrastructure error is not mistaken for an unmatched recipe
     capture.assert_called_once()
+
+
+@pytest.mark.parametrize("name", ["build", "two words", " padded ", "b", "alias"])
+def test_task_discovers_exact_names_and_constructs_argv(
+    tmp_path: Path, name: str
+) -> None:
+    # given silent list-all output with tasks, an alias, and names containing spaces
+    project_dir = tmp_path / "project"
+    capture = Mock(
+        return_value=Mock(
+            returncode=0,
+            stdout="build\nbuild-extra\ntwo words\n padded \nb\nalias\n",
+            stderr="",
+        )
+    )
+
+    # when resolving each complete listed name
+    with patch("ask.tool_runner.subprocess.run") as host_run:
+        command = _task().resolve(name, (), project_dir, capture)
+
+    # then the complete line is preserved in the Task execution argv
+    assert command == ["task", "--dir", str(project_dir), name, "--"]
+    capture.assert_called_once_with(
+        ["task", "--dir", str(project_dir), "--list-all", "--silent"]
+    )
+    host_run.assert_not_called()
+
+
+def test_task_constructs_argv_with_cli_args_after_the_separator(
+    tmp_path: Path,
+) -> None:
+    # given a discovered task and arguments that must not be parsed by Task
+    project_dir = tmp_path / "project"
+    capture = Mock(return_value=Mock(returncode=0, stdout="build\n", stderr=""))
+
+    # when resolving the task with options, spaces, and assignment-like arguments
+    command = _task().resolve(
+        "build", ("--verbose", "two words", "NAME=value"), project_dir, capture
+    )
+
+    # then every argument follows the CLI_ARGS separator
+    assert command == [
+        "task",
+        "--dir",
+        str(project_dir),
+        "build",
+        "--",
+        "--verbose",
+        "two words",
+        "NAME=value",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "stdout"),
+    [
+        ("build", "build-extra\nprebuild\n"),
+        ("build", "build extra\n"),
+        ("build", " build \n"),
+        ("two", "two words\n"),
+        ("two words", "two  words\n"),
+        ("internal", "build\n"),
+    ],
+    ids=[
+        "substring",
+        "partial-line",
+        "surrounding-spaces",
+        "prefix",
+        "spacing",
+        "unlisted-internal",
+    ],
+)
+def test_task_requires_an_entire_listed_line(
+    tmp_path: Path, name: str, stdout: str
+) -> None:
+    # given output that does not contain the requested name as a complete line
+    capture = Mock(return_value=Mock(returncode=0, stdout=stdout, stderr=""))
+
+    # when resolving the name
+    command = _task().resolve(name, (), tmp_path, capture)
+
+    # then substrings, partial lines, and unlisted internal tasks do not match
+    assert command is None
+
+
+@pytest.mark.parametrize(
+    "name", ["-build", "--list", "NAME=value", "two=words", "=value"]
+)
+def test_task_rejects_option_and_assignment_like_names_before_capture(
+    tmp_path: Path, name: str
+) -> None:
+    # given a name Task would parse as an option or variable assignment
+    capture = Mock()
+
+    # when resolving the ambiguous name
+    command = _task().resolve(name, (), tmp_path, capture)
+
+    # then no discovery or differently interpreted invocation is attempted
+    assert command is None
+    capture.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "returncode", [1, 100, 102], ids=["guest-error", "no-taskfile", "invalid-taskfile"]
+)
+def test_task_returns_none_for_unsuccessful_guest_discovery(
+    tmp_path: Path, returncode: int
+) -> None:
+    # given an unsuccessful guest result even with the name in partial output
+    project_dir = tmp_path / "project"
+    capture = Mock(
+        return_value=Mock(returncode=returncode, stdout="build\n", stderr="failed")
+    )
+
+    # when resolving the task
+    command = _task().resolve("build", (), project_dir, capture)
+
+    # then only guest status 0 can produce a match
+    assert command is None
+    capture.assert_called_once_with(
+        ["task", "--dir", str(project_dir), "--list-all", "--silent"]
+    )
+
+
+def test_task_returns_none_when_the_guest_binary_is_missing(tmp_path: Path) -> None:
+    # given the guest shell reporting that task is not installed
+    capture = Mock(
+        return_value=Mock(returncode=127, stdout="build\n", stderr="task: not found")
+    )
+
+    # when resolving the task
+    command = _task().resolve("build", (), tmp_path, capture)
+
+    # then the partial output is not trusted
+    assert command is None
+    capture.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("incus failed"), IncusError("incus status 255")],
+    ids=["infrastructure-exception", "status-255"],
+)
+def test_task_propagates_capture_infrastructure_errors(
+    tmp_path: Path, error: Exception
+) -> None:
+    # given an infrastructure failure rather than a guest command exit
+    capture = Mock(side_effect=error)
+
+    # when resolving a task
+    with (
+        patch("ask.tool_runner.subprocess.run") as host_run,
+        pytest.raises(type(error)) as raised,
+    ):
+        _task().resolve("build", (), tmp_path, capture)
+
+    # then capture failures, including status 255, are not mistaken for no match
+    assert raised.value is error
+    capture.assert_called_once()
+    host_run.assert_not_called()
 
 
 @pytest.mark.parametrize("name", ["-j4", "--warn-undefined-variables"])

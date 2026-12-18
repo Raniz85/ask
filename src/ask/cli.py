@@ -163,12 +163,15 @@ INIT_TEMPLATE = """\
 # ]
 
 # Tool runners whose recipes are exposed as scripts. Explicit scripts take
-# precedence, followed by runners in this order. Known tool runners: just, make.
-# Discovery and recipes both run in the container. Make discovery evaluates the
-# Makefile there; Make arguments are Make CLI arguments, not recipe parameters.
+# precedence, followed by runners in this order. Known tool runners: just, make, task.
+# Discovery and recipes both run in the container. Make and Task discovery evaluate
+# project files there and are not side-effect-free. Make arguments are Make CLI
+# arguments. Task arguments are exposed as .CLI_ARGS and .CLI_ARGS_LIST, so Taskfiles
+# must opt in. Task names beginning with "-" or containing "=" are not exposed.
 # tool_runners = [
 #   "just",
 #   "make",
+#   "task",
 # ]
 
 # Environment variables for every shell and command in the container.

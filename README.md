@@ -90,14 +90,18 @@ Run a script defined in `ask.toml` without entering the container:
 Projects can also expose tool runner recipes as scripts:
 
 ```toml
-tool_runners = ["just", "make"]
+tool_runners = ["just", "make", "task"]
 ```
 
 Explicit scripts take precedence, followed by enabled runners in their configured
 order. The runner must be installed in the container for both recipe discovery and
 execution. Discovery starts a stopped container and follows the normal missing-
 container creation rules. Explicit scripts do not trigger discovery. Supported
-runners are `just` and `make`; `task` remains unsupported.
+runners are `just`, `make`, and `task`.
+
+Just discovery runs `just --ceiling <project_dir> --summary` and matches
+whitespace-separated recipe names. Execution appends the recipe name and its
+arguments to `just --ceiling <project_dir>`.
 
 Make discovery runs `make --directory <project_dir> --no-print-directory
 --print-data-base --question` inside the container and parses the outer (last)
@@ -119,6 +123,18 @@ therefore be hidden when Make associates an implicit recipe with it. The
 special-target filter follows GNU Make's Special Targets manual, and actual
 multi-suffix rules are excluded. Other dot-uppercase names and escaped `%` targets
 remain eligible.
+
+Task discovery runs `task --dir <project_dir> --list-all --silent` and compares
+complete output lines, preserving spaces and avoiding substring matches. The silent
+list includes tasks without descriptions and prints aliases as separate names;
+internal tasks remain hidden. Execution runs
+`task --dir <project_dir> <name> -- <args...>`. Arguments after `--` are exposed as
+`.CLI_ARGS` and `.CLI_ARGS_LIST`; Task does not automatically append them to shell
+commands, so Taskfiles must opt in, for example with `{{.CLI_ARGS}}`. Task names
+beginning with `-` or containing `=` are rejected before discovery because Task
+would parse them as options or variable assignments and could invoke something else.
+Task discovery evaluates Taskfiles and dynamic variables and may fetch remote
+includes inside the container, so it is not side-effect-free.
 
 If the name is unambiguous with other shortcuts, you can drop `run`:
 

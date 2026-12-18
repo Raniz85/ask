@@ -2501,6 +2501,45 @@ def test_run_executes_a_make_target_with_make_arguments(tmp_path: Path) -> None:
     )
 
 
+def test_run_executes_a_task_recipe_with_cli_args(tmp_path: Path) -> None:
+    # given a project opting into Task with a discovered build task
+    with patch("ask.tool_runner.subprocess.run") as host_run:
+        # when running the task with arguments exposed through CLI_ARGS
+        project_dir, container = _run_in_project(
+            tmp_path,
+            lambda: run("build", "--verbose", "two words", "NAME=value"),
+            manifest='tool_runners = ["task"]\n',
+            layer="",
+            discovery_stdout="build\n",
+        )
+
+    # then captured discovery and execution share their prepared container binding
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        ["task", "--dir", str(project_dir), "--list-all", "--silent"],
+        env=_USER_ENV,
+    )
+    container.exec_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        [
+            "task",
+            "--dir",
+            str(project_dir),
+            "build",
+            "--",
+            "--verbose",
+            "two words",
+            "NAME=value",
+        ],
+        env=_USER_ENV,
+    )
+
+
 def test_run_preserves_the_undefined_error_when_discovery_fails(
     tmp_path: Path,
 ) -> None:
@@ -2581,13 +2620,13 @@ def test_resolve_run_target_uses_configured_runner_order_and_stops_at_a_match() 
 
 
 def _resolve_in_project(
-    project_dir: Path, config_path: Path, name: str
+    project_dir: Path, config_path: Path, name: str, args: tuple[str, ...] = ()
 ) -> _Shortcut | None:
     with (
         patch("ask.cli.Path.cwd", return_value=project_dir),
         patch("ask.cli.config.default_dir", return_value=config_path.parent),
     ):
-        shortcut = resolve_shortcut(name)
+        shortcut = resolve_shortcut(name, args)
         if shortcut is not None:
             shortcut.close()
         return shortcut
@@ -2718,6 +2757,54 @@ def test_resolve_shortcut_maps_a_make_target_to_run_with_container_discovery(
             "--print-data-base",
             "--question",
         ],
+        env=_USER_ENV,
+    )
+
+
+def test_resolve_shortcut_maps_a_task_to_run_with_container_discovery(
+    tmp_path: Path,
+) -> None:
+    # given a project opting into Task with a build task
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["task"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when resolving the task and its arguments as a bare-command shortcut
+    with (
+        patch("ask.tool_runner.subprocess.run") as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = Mock(
+            returncode=0, stdout="build\n", stderr=""
+        )
+        target = _resolve_in_project(
+            project_dir, config_path, "build", ("--verbose", "two words")
+        )
+
+    # then the prepared-run handoff contains the Task CLI_ARGS execution argv
+    assert target is not None
+    assert target.target == "run"
+    assert target.prepared_run is not None
+    assert target.prepared_run.command == [
+        "task",
+        "--dir",
+        str(project_dir),
+        "build",
+        "--",
+        "--verbose",
+        "two words",
+    ]
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        ["task", "--dir", str(project_dir), "--list-all", "--silent"],
         env=_USER_ENV,
     )
 
@@ -5273,7 +5360,7 @@ def test_init_creates_a_documented_ask_toml(tmp_path: Path) -> None:
         "scripts",
     ):
         assert field_name in content
-    assert "Known tool runners: just, make." in content
+    assert "Known tool runners: just, make, task." in content
 
     # and the generated file is a valid, empty manifest
     assert load_manifest(path) == Manifest()
