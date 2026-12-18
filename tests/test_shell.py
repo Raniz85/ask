@@ -13,6 +13,7 @@ from ask.shell import (
     NuShell,
     ShellFile,
     Tcsh,
+    Xonsh,
     Zsh,
     known_names,
     resolve,
@@ -122,6 +123,21 @@ def test_nushell_has_its_files_and_package() -> None:
     assert nu.packages == ["nushell"]
 
 
+def test_xonsh_has_its_files_and_package() -> None:
+    # given the xonsh shell
+    # when inspecting its properties
+    xonsh = Xonsh()
+
+    # then its name, files and required package are as expected
+    assert xonsh.name == "xonsh"
+    assert xonsh.files == [
+        ShellFile("xonshrc", ".xonshrc", enabled_by_default=True),
+        ShellFile("rc", ".config/xonsh/rc.xsh", enabled_by_default=True),
+        ShellFile("rc_d", ".config/xonsh/rc.d"),
+    ]
+    assert xonsh.packages == ["xonsh"]
+
+
 def test_resolve_returns_bash_for_bash() -> None:
     # given the name "bash"
     # when resolving it to a shell
@@ -169,6 +185,13 @@ def test_resolve_returns_nu_for_nu() -> None:
     # when resolving it to a shell
     # then the NuShell shell is returned
     assert resolve("nu") == NuShell()
+
+
+def test_resolve_returns_xonsh_for_xonsh() -> None:
+    # given the name "xonsh"
+    # when resolving it to a shell
+    # then the Xonsh shell is returned
+    assert resolve("xonsh") == Xonsh()
 
 
 def test_resolve_raises_for_unknown_shell() -> None:
@@ -275,6 +298,32 @@ def test_mounts_for_returns_the_nu_config_files_mount_readonly(
     ]
 
 
+def test_mounts_for_returns_the_xonsh_config_files_mount_readonly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # given the xonsh shell, a host home directory, and a resolved user
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    xonsh = Xonsh()
+    user = _user("xonsh")
+
+    # when resolving its mounts with defaults
+    mounts = xonsh.mounts_for(user)
+
+    # then both default run control files are mounted read-only
+    assert mounts == [
+        Mount(
+            host_path=tmp_path / ".xonshrc",
+            container_path=Path("/home/raniz/.xonshrc"),
+            readonly=True,
+        ),
+        Mount(
+            host_path=tmp_path / ".config/xonsh/rc.xsh",
+            container_path=Path("/home/raniz/.config/xonsh/rc.xsh"),
+            readonly=True,
+        ),
+    ]
+
+
 def _user(shell: str) -> ResolvedUser:
     return ResolvedUser(
         name="raniz",
@@ -355,7 +404,7 @@ def test_known_names_lists_every_supported_shell_sorted() -> None:
     names = known_names()
 
     # then every supported shell is listed, sorted by name
-    assert names == ["bash", "elvish", "fish", "ksh", "nu", "tcsh", "zsh"]
+    assert names == ["bash", "elvish", "fish", "ksh", "nu", "tcsh", "xonsh", "zsh"]
 
 
 def _load_problems(tmp_path: Path, toml: str) -> list[str]:
@@ -376,7 +425,7 @@ def test_loading_a_config_rejects_unknown_shells(tmp_path: Path) -> None:
 
     # then the shell is reported along with the supported ones
     assert problems == [
-        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
+        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, xonsh, zsh)"
     ]
 
 
@@ -436,7 +485,7 @@ def test_loading_a_config_with_an_unknown_shell_does_not_check_its_options(
 
     # then only the shell itself is reported
     assert problems == [
-        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
+        "shell.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, xonsh, zsh)"
     ]
 
 
@@ -451,7 +500,7 @@ def test_loading_a_config_rejects_an_unknown_additional_shell(
 
     # then the shell is reported at its entry's path, with the known ones
     assert problems == [
-        "shells.0.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, zsh)"
+        "shells.0.name: unknown shell 'foosh' (known: bash, elvish, fish, ksh, nu, tcsh, xonsh, zsh)"
     ]
 
 

@@ -51,6 +51,12 @@ config = true
 env = true
 autoload = false
 
+[[shells]]
+name = "xonsh"
+xonshrc = true
+rc = true
+rc_d = false
+
 # Optional user definition, mirrors the calling user if unset
 [user]
 name = "raniz"

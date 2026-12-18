@@ -10,7 +10,7 @@ default = true
 # shell = "zsh"
 
 # Additional shells to install, does not change the user's default shell
-# shells = ["bash", "fish", "elvish", "ksh", "tcsh", "nu"]
+# shells = ["bash", "fish", "elvish", "ksh", "tcsh", "nu", "xonsh"]
 
 # Or with full options (defaults shown)
 [shell]
@@ -51,6 +51,12 @@ name = "nu"
 config = true
 env = true
 autoload = false
+
+[[shells]]
+name = "xonsh"
+xonshrc = true
+rc = true
+rc_d = false
 
 # Optional user definition, mirrors the calling user if unset
 [user]

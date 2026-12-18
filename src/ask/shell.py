@@ -132,6 +132,19 @@ class NuShell(Shell):
     packages: list[str] = field(default_factory=lambda: ["nushell"])
 
 
+@dataclass(frozen=True)
+class Xonsh(Shell):
+    name: str = "xonsh"
+    files: list[ShellFile] = field(
+        default_factory=lambda: [
+            ShellFile("xonshrc", ".xonshrc", enabled_by_default=True),
+            ShellFile("rc", ".config/xonsh/rc.xsh", enabled_by_default=True),
+            ShellFile("rc_d", ".config/xonsh/rc.d"),
+        ]
+    )
+    packages: list[str] = field(default_factory=lambda: ["xonsh"])
+
+
 _SHELLS: dict[str, Shell] = {
     "bash": Bash(),
     "zsh": Zsh(),
@@ -140,6 +153,7 @@ _SHELLS: dict[str, Shell] = {
     "elvish": Elvish(),
     "tcsh": Tcsh(),
     "nu": NuShell(),
+    "xonsh": Xonsh(),
 }
 
 

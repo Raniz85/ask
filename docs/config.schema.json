@@ -942,6 +942,7 @@
             "ksh",
             "nu",
             "tcsh",
+            "xonsh",
             "zsh"
           ]
         },
@@ -1060,6 +1061,28 @@
               "type": "boolean"
             },
             "tcshrc": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "const": "xonsh"
+            },
+            "rc": {
+              "type": "boolean"
+            },
+            "rc_d": {
+              "type": "boolean"
+            },
+            "xonshrc": {
               "type": "boolean"
             }
           },
