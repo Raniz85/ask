@@ -168,20 +168,25 @@ def test_local_volumes_are_not_shared_between_asks(vm: Vm) -> None:
 
 
 def test_create_seeds_a_volume_with_initial_copy(vm: Vm) -> None:
-    # given a seed directory on the VM host and a project whose volume copies it
-    seed_dir = HOME / "seed"
-    vm.run(["mkdir", "-p", str(seed_dir)]).check_returncode()
-    vm.write_file(seed_dir / "motd", "seeded by initial_copy\n")
+    # given a project without volumes and content in the container at /data
     vm.run(["mkdir", str(PROJECT_DIR)]).check_returncode()
+    vm.write_file(PROJECT_DIR / "ask.toml", "")
+    vm.ask("create", cwd=PROJECT_DIR).check_returncode()
+    vm.run(["incus", "exec", PROJECT, "--", "mkdir", "-p", "/data"]).check_returncode()
+    vm.run(
+        ["incus", "exec", PROJECT, "--", "tee", "/data/motd"],
+        input="seeded by initial_copy\n",
+    ).check_returncode()
+    vm.ask("stop", cwd=PROJECT_DIR).check_returncode()
+
+    # when enabling initial_copy and converging the volume attachment
     vm.write_file(
         PROJECT_DIR / "ask.toml",
-        f'[[volumes]]\nname = "seeded"\ntarget = "/data"\ninitial_copy = "{seed_dir}"\n',
+        '[[volumes]]\nname = "seeded"\ntarget = "/data"\ninitial_copy = true\n',
     )
+    result = vm.ask("converge", cwd=PROJECT_DIR)
 
-    # when creating the ask
-    result = vm.ask("create", cwd=PROJECT_DIR)
-
-    # then the seed file is present in the volume mount inside the container
+    # then the container content is copied into the volume mount
     content = vm.ask("exec", "cat", "/data/motd", cwd=PROJECT_DIR)
     assert (result.returncode, content.returncode, content.stdout) == (
         0,

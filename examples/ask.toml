@@ -27,12 +27,13 @@ scripts.lint = "uv run ruff check"
 # target = "~/.local"
 # global = true
 
-# Seed a volume with a host directory the first time it is created;
-# only passed to Incus when set, for compatibility with older versions
+# Copy the container's content at target into an empty volume when the
+# container starts, once per volume. Ask sets initial.copy=true on the
+# attached Incus disk device; false (the default) keeps older versions working.
 # [[volumes]]
 # name = "dotfiles"
 # target = "~/.config"
-# initial_copy = "~/dotfiles-seed"
+# initial_copy = true
 
 # Files to write in the container, overriding flavour layers for the same path
 # [[files]]

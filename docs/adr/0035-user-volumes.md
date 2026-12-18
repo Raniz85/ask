@@ -22,11 +22,12 @@ container `target`, `global` (default `false`), and `initial_copy`
 name, so all asks declaring it share one volume. A local volume's name is
 prefixed with the ask's container name: `__<ask>__<name>`.
 
-`initial_copy` names a host path copied into the volume when it is first
-created (`incus storage volume create ... initial.copy=<path>`). Because
-`initial.copy` is a very recent Incus feature, it is only passed to Incus
-when set; the default `false` leaves the command untouched so older Incus
-versions keep working.
+`initial_copy` is a boolean. When `true`, Incus copies the container's content
+at the volume's `target` mount path into an empty custom volume when the
+container starts, once per volume. Ask passes this as `initial.copy=true` on
+the attached disk device, not as a host path or a `storage volume create`
+option. The default `false` leaves the volume empty and omits `initial.copy`,
+so older Incus versions keep working.
 
 At converge, each desired volume is created in the `default` pool if missing
 and attached under a device name derived from volume name and target

@@ -2059,7 +2059,7 @@ def test_converge_volumes_creates_and_attaches_a_missing_volume() -> None:
     )
 
 
-def test_converge_volumes_passes_initial_copy_to_volume_creation() -> None:
+def test_converge_volumes_passes_initial_copy_to_volume_device() -> None:
     # given a container with no volume devices, and a desired volume with
     # initial_copy enabled
     container = Container("my-project")
@@ -2069,63 +2069,50 @@ def test_converge_volumes_passes_initial_copy_to_volume_creation() -> None:
         # when converging the volume mount
         container.converge_volumes("default", [("seeded", Path("/data"), True)])
 
-    # then the create command carries initial.copy=true
+    # then the volume is created normally and attached with initial.copy=true
+    run.assert_any_call(
+        ["incus", "storage", "volume", "create", "default", "seeded"],
+        check=True,
+    )
     run.assert_any_call(
         [
             "incus",
-            "storage",
-            "volume",
-            "create",
-            "default",
-            "seeded",
+            "config",
+            "device",
+            "add",
+            "my-project",
+            "volume-seeded-data",
+            "disk",
+            "pool=default",
+            "source=seeded",
+            "path=/data",
             "initial.copy=true",
         ],
         check=True,
     )
+    run.assert_any_call(["incus", "stop", "my-project"], check=True)
+    run.assert_any_call(["incus", "start", "my-project"], check=True)
 
 
-def test_ensure_storage_volume_omits_initial_copy_when_unset() -> None:
-    # given a storage pool without the named custom volume
-    with patch("ask.incus.subprocess.run") as run:
-        run.side_effect = [
-            _list_volumes_result(),
-            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
-        ]
+def test_converge_volumes_restarts_after_initial_copy_attachment_fails() -> None:
+    # given a container whose initial-copy volume device cannot be attached
+    container = Container("my-project")
+    with (
+        patch("ask.incus.subprocess.run") as run,
+        patch("ask.incus.ensure_storage_volume"),
+        patch.object(Container, "attach_volume", side_effect=IncusError("failed")),
+        patch.object(Container, "stop") as stop,
+        patch.object(Container, "start") as start,
+    ):
+        run.return_value = _list_devices_result("root")
 
-        # when ensuring the volume without an initial copy
-        ensure_storage_volume("default", "plain")
+        # when converging the volume mount
+        with pytest.raises(IncusError, match="failed"):
+            container.converge_volumes("default", [("seeded", Path("/data"), True)])
 
-    # then the create command does not mention initial.copy, keeping older
-    # Incus versions working
-    create_calls = [c for c in run.call_args_list if "create" in c.args[0]]
-    assert len(create_calls) == 1
-    assert not any("initial.copy" in arg for arg in create_calls[0].args[0])
-
-
-def test_ensure_storage_volume_passes_initial_copy_when_set() -> None:
-    # given a storage pool without the named custom volume
-    with patch("ask.incus.subprocess.run") as run:
-        run.side_effect = [
-            _list_volumes_result(),
-            subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr=""),
-        ]
-
-        # when ensuring the volume with initial_copy enabled
-        ensure_storage_volume("default", "seeded", True)
-
-    # then the create command carries initial.copy=true
-    run.assert_any_call(
-        [
-            "incus",
-            "storage",
-            "volume",
-            "create",
-            "default",
-            "seeded",
-            "initial.copy=true",
-        ],
-        check=True,
-    )
+    # then the container is restarted even though attachment failed
+    stop.assert_called_once_with()
+    start.assert_called_once_with()
 
 
 def test_converge_volumes_does_not_recreate_an_existing_volume() -> None:

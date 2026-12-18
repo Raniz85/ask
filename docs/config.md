@@ -167,14 +167,13 @@ A `global = true` volume is shared between asks: its Incus volume name is the co
 A local volume (the default) is ask-specific and its Incus volume name is prefixed with the ask's name: `__<ask>__<name>`.
 In `target`, `~` expands to the container user's home directory.
 
-`initial_copy` seeds a volume the first time it is created by copying a host path into it (`~` expands to the home directory); `false` (the default) leaves the volume empty.
-It is only passed to Incus when set, so older Incus versions without the `initial.copy` feature keep working, and it has no effect on volumes that already exist.
+When `initial_copy = true`, Incus copies the container's content at the volume's `target` mount path into an empty custom volume when the container starts, once per volume. Ask passes this as `initial.copy=true` on the attached disk device. `false` (the default) leaves the volume empty and keeps older Incus versions without the `initial.copy` feature working.
 
 ```toml
 [[volumes]]
 name = "dotfiles"
 target = "~/.config"
-initial_copy = "~/dotfiles-seed"
+initial_copy = true
 ```
 
 <!-- ask:gen:volumes -->

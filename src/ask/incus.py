@@ -222,7 +222,7 @@ def _add_disk_device(container_name: str, device_name: str, mount: Mount) -> Non
     _incus(command)
 
 
-def ensure_storage_volume(pool: str, volume: str, initial_copy: bool = False) -> None:
+def ensure_storage_volume(pool: str, volume: str) -> None:
     result = _incus(
         [
             "incus",
@@ -239,12 +239,7 @@ def ensure_storage_volume(pool: str, volume: str, initial_copy: bool = False) ->
         capture=True,
     )
     if volume not in result.stdout.splitlines():
-        command = ["incus", "storage", "volume", "create", pool, volume]
-        # initial.copy is a very recent Incus feature; only pass it when set,
-        # so older versions keep working
-        if initial_copy:
-            command.append("initial.copy=true")
-        _incus(command)
+        _incus(["incus", "storage", "volume", "create", pool, volume])
 
 
 def volume_device_name_for(volume: str, target: Path) -> str:
@@ -615,12 +610,31 @@ class Container:
         self._devices_changed()
 
     def attach_volume(
-        self, pool: str, volume: str, device_name: str, path: Path
+        self,
+        pool: str,
+        volume: str,
+        device_name: str,
+        path: Path,
+        initial_copy: bool = False,
     ) -> None:
         if device_name in self._device_names():
             return
-        _incus(
-            [
+        if initial_copy:
+            command = [
+                "incus",
+                "config",
+                "device",
+                "add",
+                self.name,
+                device_name,
+                "disk",
+                f"pool={pool}",
+                f"source={volume}",
+                f"path={path}",
+                "initial.copy=true",
+            ]
+        else:
+            command = [
                 "incus",
                 "storage",
                 "volume",
@@ -631,7 +645,7 @@ class Container:
                 device_name,
                 str(path),
             ]
-        )
+        _incus(command)
         self._devices_changed()
 
     def detach_volume(self, device_name: str) -> None:
@@ -660,9 +674,21 @@ class Container:
         }
         for device_name in to_remove:
             self.detach_volume(device_name)
-        for device_name, (volume, target, initial_copy) in to_add.items():
-            ensure_storage_volume(pool, volume, initial_copy)
-            self.attach_volume(pool, volume, device_name, target)
+
+        # Converge runs with a running container. Incus requires devices with
+        # initial.copy to be added while the container is stopped.
+        restart = any(initial_copy for _, _, initial_copy in to_add.values())
+        if restart:
+            self.stop()
+        try:
+            for device_name, (volume, target, initial_copy) in to_add.items():
+                ensure_storage_volume(pool, volume)
+                self.attach_volume(
+                    pool, volume, device_name, target, initial_copy=initial_copy
+                )
+        finally:
+            if restart:
+                self.start()
 
     def converge(self, mounts: list[Mount]) -> None:
         desired = {device_name_for(mount.container_path): mount for mount in mounts}
