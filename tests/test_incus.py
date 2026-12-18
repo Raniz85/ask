@@ -164,8 +164,11 @@ def test_device_name_for_uses_the_given_prefix() -> None:
 
 
 def _list_devices_result(
-    *names: str, container_name: str = "my-project"
+    *names: str,
+    container_name: str = "my-project",
+    devices: dict[str, dict[str, object]] | None = None,
 ) -> subprocess.CompletedProcess:
+    device_map = {name: {"type": "disk"} for name in names} | (devices or {})
     return subprocess.CompletedProcess(
         args=[],
         returncode=0,
@@ -173,7 +176,7 @@ def _list_devices_result(
             [
                 {
                     "name": container_name,
-                    "devices": {name: {"type": "disk"} for name in names},
+                    "devices": device_map,
                 }
             ]
         ),
@@ -183,7 +186,7 @@ def _list_devices_result(
 def test_diff_devices_adds_mounts_not_yet_present() -> None:
     # given no existing devices, and two desired mounts
     to_remove, to_add = _diff_devices(
-        set(),
+        {},
         {
             "bind--project": Mount(
                 host_path=Path("/project"), container_path=Path("/project")
@@ -207,7 +210,7 @@ def test_diff_devices_adds_mounts_not_yet_present() -> None:
 def test_diff_devices_does_not_re_add_an_already_present_device() -> None:
     # given a device that already exists, matching the one desired mount
     to_remove, to_add = _diff_devices(
-        {"bind--project"},
+        {"bind--project": {"type": "disk"}},
         {
             "bind--project": Mount(
                 host_path=Path("/project"), container_path=Path("/project")
@@ -222,7 +225,7 @@ def test_diff_devices_does_not_re_add_an_already_present_device() -> None:
 
 def test_diff_devices_removes_devices_no_longer_desired() -> None:
     # given an existing device that is no longer desired
-    to_remove, to_add = _diff_devices({"bind--stale"}, {})
+    to_remove, to_add = _diff_devices({"bind--stale": {"type": "disk"}}, {})
 
     # then it is reported for removal, and nothing for addition
     assert to_remove == {"bind--stale"}
@@ -367,6 +370,121 @@ def test_converge_does_not_re_add_an_already_present_device() -> None:
     # then no "config device add" call is made
     add_calls = [c for c in run.call_args_list if "add" in c.args[0]]
     assert add_calls == []
+
+
+def test_converge_replaces_a_readonly_device_with_a_writable_mount() -> None:
+    # given an existing bind device whose JSON readonly option is a string
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result(
+            devices={
+                "bind--project": {"type": "disk", "readonly": "true"},
+            }
+        )
+
+        # when the desired mount is writable so the agent can re-authenticate
+        container.converge(
+            [Mount(host_path=Path("/project"), container_path=Path("/project"))]
+        )
+
+    # then the stale read-only device is replaced by a writable one
+    run.assert_any_call(
+        ["incus", "config", "device", "remove", "my-project", "bind--project"],
+        check=True,
+    )
+    run.assert_any_call(
+        [
+            "incus",
+            "config",
+            "device",
+            "add",
+            "my-project",
+            "bind--project",
+            "disk",
+            "source=/project",
+            "path=/project",
+            "shift=true",
+        ],
+        check=True,
+    )
+
+
+def test_converge_replaces_a_writable_device_with_a_readonly_mount() -> None:
+    # given an existing bind device whose JSON readonly option is false
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result(
+            devices={
+                "bind--project": {"type": "disk", "readonly": False},
+            }
+        )
+
+        # when the desired mount becomes read-only
+        container.converge(
+            [
+                Mount(
+                    host_path=Path("/project"),
+                    container_path=Path("/project"),
+                    readonly=True,
+                )
+            ]
+        )
+
+    # then the writable device is replaced by a read-only one
+    run.assert_any_call(
+        ["incus", "config", "device", "remove", "my-project", "bind--project"],
+        check=True,
+    )
+    run.assert_any_call(
+        [
+            "incus",
+            "config",
+            "device",
+            "add",
+            "my-project",
+            "bind--project",
+            "disk",
+            "source=/project",
+            "path=/project",
+            "shift=true",
+            "readonly=true",
+        ],
+        check=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "desired_readonly"),
+    [(True, True), ("true", True), (False, False), ("false", False)],
+)
+def test_converge_leaves_a_device_with_matching_readonly_option_unchanged(
+    recorded: bool | str, desired_readonly: bool
+) -> None:
+    # given an existing device whose boolean or string readonly value matches
+    container = Container("my-project")
+    with patch("ask.incus.subprocess.run") as run:
+        run.return_value = _list_devices_result(
+            devices={
+                "bind--project": {"type": "disk", "readonly": recorded},
+            }
+        )
+
+        # when converging on the same mount and readonly setting
+        container.converge(
+            [
+                Mount(
+                    host_path=Path("/project"),
+                    container_path=Path("/project"),
+                    readonly=desired_readonly,
+                )
+            ]
+        )
+
+    # then the device is neither removed nor re-added
+    device_changes = [
+        c for c in run.call_args_list if {"add", "remove"} & set(c.args[0])
+    ]
+    assert device_changes == []
 
 
 def test_converge_removes_bind_devices_no_longer_desired() -> None:

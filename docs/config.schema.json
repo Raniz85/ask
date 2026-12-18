@@ -364,7 +364,7 @@
           "additionalProperties": {
             "type": "boolean"
           },
-          "description": "Per-agent options, e.g. `auth = false` skips mounting the agent's credentials.",
+          "description": "Per-agent options; authentication state is mounted writable for re-authentication, and `auth = false` skips mounting it.",
           "title": "Options",
           "type": "object"
         },

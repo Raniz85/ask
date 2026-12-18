@@ -68,29 +68,25 @@ class Agent:
         self, user: ResolvedUser, options: dict[str, bool] | None = None
     ) -> list[Mount]:
         options = options or {}
-        # (state path, readonly); auth paths hold credentials, so they are
-        # mounted read-only to keep anything in the container from modifying
-        # them on the host
-        state_paths: list[tuple[str, bool]] = []
+        state_paths: list[str] = []
         instructions_enabled = options.get(self.agent_instructions_key, True)
         for alias in self.agent_instructions_aliases:
             if alias in options:
                 instructions_enabled = options[alias]
         if self.agent_instructions_path is not None and instructions_enabled:
-            state_paths.append((self.agent_instructions_path, False))
+            state_paths.append(self.agent_instructions_path)
         if options.get("auth", True):
-            state_paths += [(path, True) for path in self.auth_paths]
+            state_paths.extend(self.auth_paths)
         if options.get("skills", True):
-            state_paths += [(path, False) for path in self.skills_paths]
+            state_paths.extend(self.skills_paths)
         if options.get("config", True):
-            state_paths += [(path, False) for path in self.config_paths]
+            state_paths.extend(self.config_paths)
         return [
             Mount(
                 host_path=Path.home() / state_path,
                 container_path=Path(f"/home/{user.name}") / state_path,
-                readonly=readonly,
             )
-            for state_path, readonly in state_paths
+            for state_path in state_paths
         ]
 
     def mounts_for(
@@ -357,7 +353,7 @@ class AgentSettings:
     options: Annotated[
         dict[str, StrictBool],
         Field(
-            description="Per-agent options, e.g. `auth = false` skips mounting the agent's credentials."
+            description="Per-agent options; authentication state is mounted writable for re-authentication, and `auth = false` skips mounting it."
         ),
     ] = field(default_factory=dict)
     extensions: Annotated[

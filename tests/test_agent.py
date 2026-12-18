@@ -371,12 +371,11 @@ def test_mounts_for_returns_a_mount_for_agent_instructions_auth_skills_and_confi
 
     # then every category's state paths are mounted, in agent-instructions/auth/skills/
     # config order, from the host home directory to the matching path under
-    # the user's container home; auth paths are mounted read-only
+    # the user's container home; every category is writable
     assert mounts == [
         Mount(
             host_path=tmp_path / state_path,
             container_path=Path("/home/raniz") / state_path,
-            readonly=state_path in claude.auth_paths,
         )
         for state_path in [
             ".claude/CLAUDE.md",
@@ -426,12 +425,11 @@ def test_mounts_for_omits_agent_instructions_when_disabled_by_its_agent_specific
         mounts = claude.mounts_for(user, {"claude_md": False})
 
     # then the agent instructions file is omitted, but every other category is still
-    # mounted; auth paths are mounted read-only
+    # mounted writable
     assert mounts == [
         Mount(
             host_path=tmp_path / state_path,
             container_path=Path("/home/raniz") / state_path,
-            readonly=state_path in claude.auth_paths,
         )
         for state_path in [
             ".claude/.credentials.json",
@@ -460,12 +458,11 @@ def test_mounts_for_omits_a_state_path_that_does_not_exist_on_the_host(
         mounts = claude.mounts_for(user)
 
     # then the missing skills directory is omitted, even though the skills
-    # category is enabled by default; auth paths are mounted read-only
+    # category is enabled by default; auth paths remain writable
     assert mounts == [
         Mount(
             host_path=tmp_path / state_path,
             container_path=Path("/home/raniz") / state_path,
-            readonly=state_path in claude.auth_paths,
         )
         for state_path in [
             ".claude/CLAUDE.md",
@@ -476,27 +473,32 @@ def test_mounts_for_omits_a_state_path_that_does_not_exist_on_the_host(
     ]
 
 
-def test_mounts_for_mounts_auth_paths_readonly(tmp_path: Path) -> None:
-    # given the claude agent, a host home directory where every one of its
-    # state paths exists, and a resolved user
-    claude = Claude()
-    user = _user()
-    _touch(tmp_path, *_CLAUDE_STATE_PATHS)
+@pytest.mark.parametrize(
+    "agent",
+    [Claude(), OpenCode(), Codex(), Pi(), OhMyPi(), MistralVibe()],
+    ids=lambda agent: agent.name,
+)
+def test_mounts_for_mounts_auth_paths_writable(tmp_path: Path, agent: Agent) -> None:
+    # given an agent whose authentication state exists on the host
+    _touch(tmp_path, *agent.auth_paths)
 
-    # when resolving its mounts for that user, without passing any options
+    # when resolving only its authentication mounts
     with pytest.MonkeyPatch().context() as mp:
         mp.setattr(Path, "home", lambda: tmp_path)
-        mounts = claude.mounts_for(user)
+        mounts = agent.mounts_for(
+            _user(),
+            {agent.agent_instructions_key: False, "skills": False, "config": False},
+        )
 
-    # then the auth paths (credentials) are mounted read-only, so nothing in
-    # the container can modify the host's credentials, while the other
-    # categories stay writable
-    readonly_by_path = {mount.host_path: mount.readonly for mount in mounts}
-    assert readonly_by_path[tmp_path / ".claude/.credentials.json"] is True
-    assert readonly_by_path[tmp_path / ".claude/CLAUDE.md"] is False
-    assert readonly_by_path[tmp_path / ".claude/skills"] is False
-    assert readonly_by_path[tmp_path / ".claude.json"] is False
-    assert readonly_by_path[tmp_path / ".claude/settings.json"] is False
+    # then re-authentication can update every host auth file, including database
+    # sidecars, through a writable mount
+    assert mounts == [
+        Mount(
+            host_path=tmp_path / state_path,
+            container_path=Path("/home/raniz") / state_path,
+        )
+        for state_path in agent.auth_paths
+    ]
 
 
 def test_option_keys_are_the_instructions_key_and_the_state_categories() -> None:

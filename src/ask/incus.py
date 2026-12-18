@@ -188,14 +188,24 @@ def list_asks() -> list[tuple[str, InstanceSnapshot]]:
     return sorted(asks, key=lambda ask: ask[0])
 
 
+def _device_is_readonly(device: dict[str, object]) -> bool:
+    value = device.get("readonly", False)
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
 def _diff_devices(
-    existing: set[str], desired: dict[str, Mount]
+    existing: dict[str, dict[str, object]], desired: dict[str, Mount]
 ) -> tuple[set[str], dict[str, Mount]]:
-    to_remove = existing - desired.keys()
+    to_remove = {
+        device_name
+        for device_name, device in existing.items()
+        if device_name not in desired
+        or _device_is_readonly(device) != desired[device_name].readonly
+    }
     to_add = {
         device_name: mount
         for device_name, mount in desired.items()
-        if device_name not in existing
+        if device_name not in existing or device_name in to_remove
     }
     return to_remove, to_add
 
@@ -256,9 +266,11 @@ def _remove_device(container_name: str, device_name: str) -> None:
 @dataclass(frozen=True)
 class Container:
     name: str
-    # device names from the instance's JSON listing, fetched once per
-    # container and dropped whenever the container's devices change
-    _devices: set[str] | None = field(default=None, compare=False, repr=False)
+    # device map from the instance's JSON listing, fetched once per container
+    # and dropped whenever the container's devices change
+    _devices: dict[str, dict[str, object]] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     @staticmethod
     def create(name: str, distribution: str) -> "Container":
@@ -429,7 +441,7 @@ class Container:
         )
         return result.returncode
 
-    def _device_names(self) -> set[str]:
+    def _device_map(self) -> dict[str, dict[str, object]]:
         # `incus config device list` renders a table (not bare names) on
         # recent Incus versions, so read the device map from the instance's
         # JSON listing instead, which is stable across versions; the listing
@@ -439,19 +451,26 @@ class Container:
             result = _incus(
                 ["incus", "list", self.name, "--format", "json"], capture=True
             )
-            devices = set()
+            devices = {}
             for instance in json.loads(result.stdout):
                 if instance["name"] == self.name:
-                    devices = set(instance.get("devices") or {})
+                    devices = instance.get("devices") or {}
                     break
             object.__setattr__(self, "_devices", devices)
         return devices
 
+    def _device_names(self) -> set[str]:
+        return set(self._device_map())
+
     def _devices_changed(self) -> None:
         object.__setattr__(self, "_devices", None)
 
-    def _bind_devices(self) -> set[str]:
-        return {d for d in self._device_names() if d.startswith("bind-")}
+    def _bind_devices(self) -> dict[str, dict[str, object]]:
+        return {
+            name: device
+            for name, device in self._device_map().items()
+            if name.startswith("bind-")
+        }
 
     def get_managed_packages(self) -> list[str]:
         result = _incus(
