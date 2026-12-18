@@ -4,6 +4,8 @@ packages = [
   "python",
 ]
 
+tool_runners = ["just"]
+
 [scripts]
 check = "just check"
 format = "just format"
