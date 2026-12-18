@@ -163,10 +163,12 @@ INIT_TEMPLATE = """\
 # ]
 
 # Tool runners whose recipes are exposed as scripts. Explicit scripts take
-# precedence, followed by runners in this order. Known tool runners: just.
-# Discovery and recipes both run in the container.
+# precedence, followed by runners in this order. Known tool runners: just, make.
+# Discovery and recipes both run in the container. Make discovery evaluates the
+# Makefile there; Make arguments are Make CLI arguments, not recipe parameters.
 # tool_runners = [
 #   "just",
+#   "make",
 # ]
 
 # Environment variables for every shell and command in the container.

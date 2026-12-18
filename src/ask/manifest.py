@@ -87,7 +87,7 @@ class Manifest:
     tool_runners: Annotated[
         list[Annotated[StrictStr, AfterValidator(tool_runner.check_name)]],
         Field(
-            description="Tool runners to resolve `ask run <name>` targets with, e.g. `just`."
+            description="Tool runners to resolve `ask run <name>` targets with; known runners are `just` and `make`."
         ),
     ] = field(default_factory=list)
     scripts: Annotated[

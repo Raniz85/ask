@@ -62,6 +62,19 @@ _USER_ENV = {
 }
 _FLAVOR = 'distribution = "arch"\ndefault = true\n'
 _DEBIAN_FLAVOR = 'distribution = "debian"\ndefault = true\n'
+_MAKE_DISCOVERY = """\
+# Files
+
+build:
+#  Phony target (prerequisite of .PHONY).
+#  Implicit rule search has not been done.
+#  recipe to execute (from 'Makefile', line 1):
+	@echo build
+
+# files hash-table stats:
+# Load=1/32=3%, Rehash=0, Collisions=0/11=0%
+# Finished Make data base on Fri Dec 18 07:00:44 2026
+"""
 _PROJECT_FLAVOR = Flavor(
     distribution="arch", default=True, user=User(name="raniz", uid=1000)
 )
@@ -2443,6 +2456,51 @@ def test_run_executes_a_just_recipe_with_args(tmp_path: Path) -> None:
     )
 
 
+def test_run_executes_a_make_target_with_make_arguments(tmp_path: Path) -> None:
+    # given a project opting into make with a discovered build target
+    with patch("ask.tool_runner.subprocess.run") as host_run:
+        # when running the target with arguments interpreted by Make
+        project_dir, container = _run_in_project(
+            tmp_path,
+            lambda: run("build", "-j4", "VARIABLE=two words"),
+            manifest='tool_runners = ["make"]\n',
+            layer="",
+            discovery_stdout=_MAKE_DISCOVERY,
+        )
+
+    # then guest discovery and execution share the prepared container binding
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        [
+            "make",
+            "--directory",
+            str(project_dir),
+            "--no-print-directory",
+            "--print-data-base",
+            "--question",
+        ],
+        env=_USER_ENV,
+    )
+    container.exec_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        [
+            "make",
+            "--directory",
+            str(project_dir),
+            "--no-print-directory",
+            "build",
+            "-j4",
+            "VARIABLE=two words",
+        ],
+        env=_USER_ENV,
+    )
+
+
 def test_run_preserves_the_undefined_error_when_discovery_fails(
     tmp_path: Path,
 ) -> None:
@@ -2611,6 +2669,57 @@ def test_resolve_shortcut_maps_a_just_recipe_to_run_with_container_discovery(
     host_run.assert_not_called()
     container_cls.assert_called_once_with("my-project")
     container.capture_command.assert_called_once()
+
+
+def test_resolve_shortcut_maps_a_make_target_to_run_with_container_discovery(
+    tmp_path: Path,
+) -> None:
+    # given a project opting into make with a build target
+    project_dir = tmp_path / "my-project"
+    project_dir.mkdir()
+    (project_dir / "ask.toml").write_text('tool_runners = ["make"]\n')
+    config_path = _flavor_path(tmp_path)
+    config_path.write_text(_FLAVOR + '[user]\nname = "raniz"\nuid = 1000\n')
+
+    # when resolving the target as a bare-command shortcut
+    with (
+        patch("ask.tool_runner.subprocess.run") as host_run,
+        patch("ask.cli.incus.Container") as container_cls,
+        patch("ask.cli._configuration_changed", return_value=False),
+    ):
+        container = container_cls.return_value
+        container.snapshot.return_value = InstanceSnapshot(status="Running", config={})
+        container.capture_command.return_value = Mock(
+            returncode=1, stdout=_MAKE_DISCOVERY, stderr=""
+        )
+        target = _resolve_in_project(project_dir, config_path, "build")
+
+    # then the existing prepared-run handoff contains the Make execution argv
+    assert target is not None
+    assert target.target == "run"
+    assert target.prepared_run is not None
+    assert target.prepared_run.command == [
+        "make",
+        "--directory",
+        str(project_dir),
+        "--no-print-directory",
+        "build",
+    ]
+    host_run.assert_not_called()
+    container.capture_command.assert_called_once_with(
+        1000,
+        1000,
+        project_dir,
+        [
+            "make",
+            "--directory",
+            str(project_dir),
+            "--no-print-directory",
+            "--print-data-base",
+            "--question",
+        ],
+        env=_USER_ENV,
+    )
 
 
 def test_resolve_shortcut_does_not_query_runners_for_an_explicit_script(
@@ -5164,6 +5273,7 @@ def test_init_creates_a_documented_ask_toml(tmp_path: Path) -> None:
         "scripts",
     ):
         assert field_name in content
+    assert "Known tool runners: just, make." in content
 
     # and the generated file is a valid, empty manifest
     assert load_manifest(path) == Manifest()

@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from ask import tool_runner
 from ask.agent import Agent, AgentError, AgentSettings, AgentTable
 from ask.config import (
     BindMount,
@@ -152,7 +153,18 @@ def test_load_reads_tool_runners_from_toml(tmp_path: Path) -> None:
     assert manifest == Manifest(tool_runners=["just"])
 
 
-@pytest.mark.parametrize("name", ["make", "task"])
+def test_load_reads_make_from_toml(tmp_path: Path) -> None:
+    # given a manifest file opting into make
+    manifest_path = _manifest_file(tmp_path, 'tool_runners = ["make"]\n')
+
+    # when loading the manifest
+    manifest = load(manifest_path)
+
+    # then make is accepted as a tool runner
+    assert manifest == Manifest(tool_runners=["make"])
+
+
+@pytest.mark.parametrize("name", ["task"])
 def test_load_rejects_unsupported_tool_runners(tmp_path: Path, name: str) -> None:
     # given a manifest file opting into an unsupported tool runner
     manifest_path = _manifest_file(tmp_path, f'tool_runners = ["{name}"]\n')
@@ -161,9 +173,9 @@ def test_load_rejects_unsupported_tool_runners(tmp_path: Path, name: str) -> Non
     with pytest.raises(ConfigError) as error:
         load(manifest_path)
 
-    # then only the supported runner is reported as known
+    # then all supported runners are reported as known
     assert error.value.problems == [
-        f"tool_runners.0: unknown tool runner {name!r} (known: just)"
+        f"tool_runners.0: unknown tool runner {name!r} (known: just, make)"
     ]
 
 
@@ -1630,6 +1642,17 @@ def test_tool_runners_enables_the_tool_runners_the_manifest_lists() -> None:
 
     # then just is enabled
     assert tool_runners == [Just()]
+
+
+def test_tool_runners_enables_make_from_the_manifest() -> None:
+    # given a manifest opting into make
+    resolved = _resolved({}, Manifest(tool_runners=["make"]))
+
+    # when resolving the enabled tool runners
+    tool_runners = resolved.tool_runners
+
+    # then the registered Make runner is enabled
+    assert tool_runners == [tool_runner.resolve("make")]
 
 
 def test_tool_runners_preserves_configuration_order_and_deduplicates() -> None:

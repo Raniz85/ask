@@ -28,14 +28,32 @@ convergence, user-session setup, or discovery.
   containers and following existing missing-container creation rules. Bare runner
   shortcuts hand the prepared invocation and final argv through an invocation-scoped
   context so preparation, discovery, and user-session startup happen exactly once.
-- Support is added one runner at a time, starting with just. Runner configuration
-  is on-demand dispatch configuration and does not affect convergence fingerprints.
+- Supported runners are just and make; task remains unsupported. Make discovery
+  uses `make --directory <project_dir> --no-print-directory --print-data-base
+  --question` through the injected capture callback, accepts guest statuses 0 and
+  1, selects only the outer (last) complete `# Files` database ending in the
+  finished marker, and rejects trailing partial output. Make execution appends the
+  target followed by its arguments; those arguments retain native Make option,
+  goal, and variable-assignment semantics rather than becoming generic positional
+  recipe parameters. No `--` is inserted, and target names beginning with `-` are
+  rejected before capture because target-first execution would parse them as
+  options. Runner configuration is on-demand dispatch configuration and does not
+  affect convergence fingerprints.
 
 ## Consequences
 
 - The container needs the runner installed for both discovery and execution.
   Discovery may start or create the container even when no recipe matches. Guest
-  nonzero discovery means no match; infrastructure errors propagate.
+  discovery failures mean no match (Make statuses 0 and 1 are successful query
+  results); infrastructure errors propagate.
+- Make discovery evaluates the Makefile inside the prepared container. Parse-time
+  expressions and exceptional recursive/`+` recipes may run there, so discovery is
+  not side-effect-free, but those effects are confined to the container.
+- Make excludes builtin and implicit/static-pattern recipe records. This can also
+  hide an explicit target with no recipe of its own when Make attaches an implicit
+  recipe. The special-target filter is limited to the GNU Make Special Targets
+  manual's set; actual multi-suffix rules are excluded too, while other
+  dot-uppercase names and escaped `%` targets remain eligible.
 - Adding another runner requires a registry implementation that uses the injected
   captured-command callback for discovery and constructs the final command; merely
   listing its name is not sufficient.

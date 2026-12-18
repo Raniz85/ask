@@ -90,14 +90,35 @@ Run a script defined in `ask.toml` without entering the container:
 Projects can also expose tool runner recipes as scripts:
 
 ```toml
-tool_runners = ["just"]
+tool_runners = ["just", "make"]
 ```
 
 Explicit scripts take precedence, followed by enabled runners in their configured
 order. The runner must be installed in the container for both recipe discovery and
 execution. Discovery starts a stopped container and follows the normal missing-
-container creation rules. Explicit scripts do not trigger discovery. Initially,
-only `just` is supported.
+container creation rules. Explicit scripts do not trigger discovery. Supported
+runners are `just` and `make`; `task` remains unsupported.
+
+Make discovery runs `make --directory <project_dir> --no-print-directory
+--print-data-base --question` inside the container and parses the outer (last)
+complete `# Files` database, rejecting trailing partial output. This evaluates the
+Makefile inside the container, so parse-time expressions and exceptional
+recursive/`+` recipes can have side effects there; discovery is not side-effect-free.
+Make arguments are Make CLI arguments (such as additional goals and variable
+assignments), not generic positional recipe parameters:
+
+```shell
+~/my-project $ ask run build VARIABLE=value another-goal
+```
+
+Target names beginning with `-` are not exposed because the target-first Make
+invocation would parse them as options. No `--` is inserted, so arguments after an
+ordinary target retain their native meaning. Builtin and implicit/static-pattern
+recipe records are not exposed; an explicit target with no recipe of its own can
+therefore be hidden when Make associates an implicit recipe with it. The
+special-target filter follows GNU Make's Special Targets manual, and actual
+multi-suffix rules are excluded. Other dot-uppercase names and escaped `%` targets
+remain eligible.
 
 If the name is unambiguous with other shortcuts, you can drop `run`:
 
